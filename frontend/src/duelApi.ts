@@ -140,5 +140,3 @@ export async function submitRound(
     body: new Blob([audio.samples]),
   })
 }
-
-export const fetchLeaderboard = () => call<DuelPlayer[]>('GET', '/api/leaderboard')

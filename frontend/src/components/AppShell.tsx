@@ -1,4 +1,5 @@
 import { Link, NavLink, Outlet, ScrollRestoration } from 'react-router'
+import { logoutAccount, useAccount } from '../account'
 import { useDog } from '../dogs'
 import { playClickBark, setMuted, useMuted } from '../sfx'
 import { BarkMark } from './BarkMark'
@@ -41,6 +42,16 @@ export function SoundToggle({ className = 'sound-toggle' }: { className?: string
 }
 
 export function AppShell() {
+  const { account, setAccount } = useAccount()
+
+  async function signOut() {
+    try {
+      await logoutAccount()
+    } catch {
+      // Drop the local session even if the server is down.
+    }
+    setAccount(null)
+  }
   const dog = useDog()
 
   return (
@@ -63,9 +74,20 @@ export function AppShell() {
             <Link className="topbar-dog" to="/#your-dog" title={`${dog.name} the ${dog.breed}`}>
               <DogSprite dog={dog} scale={1} label={`Your dog, ${dog.name}`} />
             </Link>
-            <Link className="button button-secondary topbar-signin" to="/login">
-              Sign in
-            </Link>
+            {account ? (
+              <div className="topbar-account">
+                <Link className="topbar-name" to="/profile">
+                  {account.displayName}
+                </Link>
+                <button className="button button-secondary topbar-signin" type="button" onClick={signOut}>
+                  Sign out
+                </button>
+              </div>
+            ) : (
+              <Link className="button button-secondary topbar-signin" to="/login">
+                Sign in
+              </Link>
+            )}
           </div>
         </div>
       </header>

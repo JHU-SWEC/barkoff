@@ -6,7 +6,14 @@
 | `loudness.py` | Short-term loudness (BS.1770, 400 ms) scored against the player's calibration |
 | `likeness.py` | YAMNet dog-likeness (see [README_likeness.md](README_likeness.md)) |
 | `audio_io.py` | `load_audio(path)`: WAV directly, anything else through FFmpeg |
-| `server.py` | Local HTTP server: the Score take button (same numbers as `score.py`) and the duel API |
+| `server.py` | Local HTTP server: scores a take, signs players in, uploads/replays clips |
+| `accounts.py` | Email accounts and session cookies. Needs `DATABASE_URL` and Postgres (`docker compose up -d` from the repo root) |
+| `clips.py` | Upload/list/replay bark recordings (signed in). Metadata in Postgres; bytes via `storage.py` |
+| `leaderboard.py` | `leaderboard` table + `GET /api/leaderboard` (public). Synced from users / solo bests |
+| `storage.py` | Replaceable object storage. Default `CLIP_STORAGE=local` → `backend/data/clips/`. `s3` reserved for later |
+| `db/schema.sql` | Users, sessions, clips, leaderboard, and the tables duels will fill in |
+| `db/002_clips.sql` | Migration if the DB was created before the clips table |
+| `db/003_leaderboard.sql` | Migration if the DB was created before the leaderboard table |
 | `duels.py` | Ranked duels: guest players, best-of-three rounds on the server clock, Elo at the end |
 | `matchmaking.py` | The ranked queue: pairs players by Elo, widening the range the longer they wait |
 | `elo.py` | Elo expectation and update (K = 32, start 1200) |

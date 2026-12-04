@@ -1,4 +1,4 @@
-"""Tiny local HTTP server: scoring for the recorder, plus the ranked duel API.
+"""Tiny local HTTP server: scoring for the recorder, accounts and clips, plus the ranked duel API.
 
 Usage:
     python server.py            # listens on http://localhost:8000
@@ -15,6 +15,20 @@ POST /api/score?sr=48000[&noise_lufs=-58.2&speech_lufs=-27.5]
          "duration_s", "calibrated", "weights": {"loudness", "likeness"},
          "top": [{"name", "score"}, ...]}
 
+Accounts (accounts.py; need Postgres and DATABASE_URL, session in an HttpOnly cookie):
+    POST   /api/register  {"email", "password", "displayName"}
+    POST   /api/login     {"email", "password"}
+    POST   /api/logout
+    GET    /api/me        -> {"account": {...} | null}
+    PATCH  /api/me        {"displayName"}
+
+Clips (clips.py, signed in):
+    POST   /api/clips     Header X-Barkoff-Meta: JSON score fields + contentType
+                          Body: raw audio bytes (webm/m4a/...), stored via storage.get_storage()
+    GET    /api/clips, /api/clips/<id>, /api/clips/<id>/audio
+
+GET /api/leaderboard?limit=50   accounts by Elo (leaderboard.py, public)
+
 Duels (see duels.py for the round timeline; all times are server epoch seconds,
 and every duel response carries server_now so clients can sync their clocks):
     POST   /api/players                 {"id", "name", "dog"} -> player (guest, Elo 1200)
@@ -29,11 +43,10 @@ and every duel response carries server_now so clients can sync their clocks):
     POST   /api/duels/<id>/rounds/<n>?player_id=&sr=&position=[&noise_lufs=&speech_lufs=]
                                         a round's take, same body as /api/score;
                                         position is the camera verdict ("ok" or a foul)
-    GET    /api/leaderboard             players by Elo
 
 Players and duels live in memory until profiles land, so a restart resets them.
 
-Standard library only (plus likeness.py's own deps). Single-threaded on
+Standard library only (plus likeness.py's own deps and psycopg for accounts/clips). Single-threaded on
 purpose: the TFLite interpreter is shared and not safe to call concurrently,
 and it keeps duel state free of locks.
 """
@@ -46,6 +59,9 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
+import accounts
+import clips
+import leaderboard
 import likeness
 import score as scorer
 from duels import Arena, DuelError, bark_from_score
@@ -96,12 +112,22 @@ def parse_calibration(query: dict) -> Calibration | None:
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send_json(self, status: int, body: dict | list) -> None:
+    def _send_json(self, status: int, body: dict | list, headers: dict | None = None) -> None:
         data = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _send_bytes(self, status: int, data: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "private, max-age=3600")
         self.end_headers()
         self.wfile.write(data)
 
@@ -112,6 +138,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle(self, method: str) -> None:
         url = urlparse(self.path)
+        if self._account_route(method, url.path):
+            return
         query = parse_qs(url.query)
         try:
             self._send_json(200, self._route(method, url.path, query))
@@ -133,6 +161,28 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         self._handle("DELETE")
 
+    def do_PATCH(self) -> None:
+        self._handle("PATCH")
+
+    def _account_route(self, method: str, path: str) -> bool:
+        """Accounts, clips and the leaderboard write their own responses."""
+        actions = {
+            ("GET", "/api/me"): "me",
+            ("PATCH", "/api/me"): "profile",
+            ("POST", "/api/register"): "register",
+            ("POST", "/api/login"): "login",
+            ("POST", "/api/logout"): "logout",
+        }
+        if (method, path) in actions:
+            accounts.handle(self, actions[method, path])
+        elif path == "/api/leaderboard" and method == "GET":
+            leaderboard.handle(self)
+        elif (path == "/api/clips" and method in ("GET", "POST")) or (path.startswith("/api/clips/") and method == "GET"):
+            clips.handle(self, method)
+        else:
+            return False
+        return True
+
     def _route(self, method: str, path: str, query: dict) -> dict | list:
         now = time.time()
         if path == "/api/score" and method == "POST":
@@ -144,8 +194,6 @@ class Handler(BaseHTTPRequestHandler):
                 player_id(body.get("id")), player_name(body.get("name")), str(body.get("dog", "shiba"))[:24]
             )
             return player.public()
-        if path == "/api/leaderboard" and method == "GET":
-            return arena.leaderboard()
         if path == "/api/queue":
             pid = player_id(query.get("player_id", [None])[0])
             if method == "POST":
