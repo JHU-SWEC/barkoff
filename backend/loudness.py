@@ -34,11 +34,12 @@ LUFS_OFFSET = -0.691
 FLOOR_LUFS = -70.0
 
 # The score is 0 at ZERO_LU and 1 at FULL_LU, measured against the player's
-# speaking voice from calibration. A bark at talking volume earns 0.4; one
-# 15 LU (about 3x as loud to the ear) over it earns full marks.
+# speaking voice from calibration. A bark at talking volume earns about 0.36; one
+# 18 LU (about 3.5x as loud to the ear) over it earns full marks. Raised from 15 LU
+# because score is now loudness alone, and loud players were tying at 1.0.
 # Provisional: tune these against hand-ranked takes.
 ZERO_LU = -10.0
-FULL_LU = 15.0
+FULL_LU = 18.0
 
 # A take must clear the room noise by this much to count as a bark at all.
 MIN_OVER_NOISE_LU = 6.0

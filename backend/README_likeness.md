@@ -24,7 +24,7 @@ bark_embedding(audio: np.ndarray, sr: int) -> np.ndarray  # (1024,) mean embeddi
 audio, sr = load_audio(path)            # (mono float32, 16000)
 L = loudness_score(...)                 # loudness.py: [0, 1]
 D = bark_probability(audio, sr)         # this module: [0, 1]
-final = 0.2 * L + 0.8 * D
+final = L if D >= 0.3 else 0           # scoring_config.LIKENESS_GATE
 ```
 
 ## How it works

@@ -4,6 +4,8 @@ import random
 
 import pytest
 
+from loudness import FULL_LU, ZERO_LU
+
 from duels import (
     COUNTDOWN_S,
     CUE_DELAY_S,
@@ -160,7 +162,7 @@ def test_bot_barks_come_with_believable_measurements():
     b = Arena(rng=random.Random(2))._bot_bark("bot-hard-x")
     assert b.lufs is not None and b.heard in {"Bark", "Dog", "Animal"}
     # The loudness score and the LU over speech agree (loudness.py's mapping).
-    assert b.loudness == pytest.approx((b.over_speech_lu + 10) / 25, abs=0.01)
+    assert b.loudness == pytest.approx((b.over_speech_lu - ZERO_LU) / (FULL_LU - ZERO_LU), abs=0.01)
 
 
 def test_strangers_cannot_read_or_bark_in_a_duel(match):

@@ -14,6 +14,7 @@ import {
   type SampleBark,
   type SamplePlayer,
 } from '../sampleData'
+import { LIKENESS_GATE } from '../score'
 import { loadSoloRecord } from '../soloResults'
 import './ResultsPage.css'
 
@@ -75,7 +76,9 @@ function SoloResults() {
           <p className="kicker">This bark</p>
           <p className="fighter-score num">{last.score.toFixed(2)}</p>
           <p className="quiet">
-            {last.weights.loudness} × loudness + {last.weights.likeness} × likeness
+            {last.likeness >= LIKENESS_GATE
+              ? 'Your loudness: it sounded like a dog'
+              : `Scored 0: likeness under ${LIKENESS_GATE}, so it didn’t sound enough like a dog`}
           </p>
           <Meter label="Loudness" value={last.loudness} />
           <Meter label="Likeness" value={last.likeness} />
@@ -132,10 +135,6 @@ export default function ResultsPage() {
 
 // ---------- duel results ----------
 
-// The scorer's weights (backend/score.py), for showing how a bark's score adds up.
-const LOUDNESS_WEIGHT = 0.2
-const LIKENESS_WEIGHT = 0.8
-
 const FOUL_TEXT: Record<NonNullable<DuelBark['foul']>, string> = {
   close: 'Too close to the mic',
   gone: 'Left the camera',
@@ -187,7 +186,7 @@ function fromDuel(view: DuelView): DuelSummary {
 
 // Sample barks only have the three scores; fill in the rest from loudness.py's mapping.
 function withDetail(b: SampleBark): Bark {
-  const over = -10 + 25 * b.loudness
+  const over = -10 + 28 * b.loudness // loudness.py: 0 at -10 LU, 1 at +18 LU
   return {
     ...b,
     lufs: -30 + over,
@@ -256,7 +255,7 @@ function Bar({ label, value, detail, tone }: { label: string; value: number; det
   )
 }
 
-/** How a bark's score adds up: 0.2 × loudness + 0.8 × likeness. */
+/** How a bark's score came about: its loudness, if it sounded enough like a dog. */
 function Formula({ bark }: { bark: Bark }) {
   if (bark.foul) {
     return (
@@ -267,7 +266,9 @@ function Formula({ bark }: { bark: Bark }) {
   }
   return (
     <p className="formula num">
-      {LOUDNESS_WEIGHT} × {bark.loudness.toFixed(2)} + {LIKENESS_WEIGHT} × {bark.likeness.toFixed(2)} ={' '}
+      {bark.likeness >= LIKENESS_GATE
+        ? `Dog-like (${bark.likeness.toFixed(2)} ≥ ${LIKENESS_GATE}), so it scores its loudness: `
+        : `Not dog-like enough (${bark.likeness.toFixed(2)} < ${LIKENESS_GATE}): `}
       <strong>{bark.score.toFixed(2)}</strong>
     </p>
   )
@@ -404,7 +405,7 @@ function DuelResults() {
             <dt>Loudness</dt>
             <dd>
               The loudest 400 ms of the take, against your calibrated speaking voice: 0 at 10 LU under it, 1 at
-              15 LU over it.
+              18 LU over it.
             </dd>
           </div>
           <div className="row">
@@ -414,7 +415,7 @@ function DuelResults() {
           <div className="row">
             <dt>Score</dt>
             <dd className="num">
-              {LOUDNESS_WEIGHT} × loudness + {LIKENESS_WEIGHT} × likeness. A camera foul scores 0.
+              Your loudness, once likeness reaches {LIKENESS_GATE}. Under that, or a camera foul, scores 0.
             </dd>
           </div>
         </dl>

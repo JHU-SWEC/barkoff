@@ -5,9 +5,10 @@ Change numbers here, then rerun the eval to see the effect:
 """
 
 # ---------- final score ----------
-# Bark score = LOUDNESS_WEIGHT * loudness + LIKENESS_WEIGHT * likeness
-LOUDNESS_WEIGHT = 0.7
-LIKENESS_WEIGHT = 0.3
+# A bark scores its loudness, but only if it sounds enough like a dog:
+#   score = loudness  if likeness >= LIKENESS_GATE  else 0
+# frontend/src/score.ts has the same number for its explanations.
+LIKENESS_GATE = 0.3
 
 # ---------- likeness = mix of two parts ----------
 # (a) probability: YAMNet's dog-class probability, smoothed over the bark.
