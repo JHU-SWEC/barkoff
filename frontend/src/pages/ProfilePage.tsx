@@ -2,11 +2,12 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { logoutAccount, saveDisplayName, useAccount } from '../account'
 import { listClips, type Clip } from '../clips'
-import { BarkMark } from '../components/BarkMark'
+import { DogSprite } from '../components/DogSprite'
 import { CalibrationSummary } from '../components/CalibrationSummary'
 import { Figure } from '../components/Figure'
 import { PageHeader } from '../components/PageHeader'
 import { StubNote } from '../components/StubNote'
+import { useDog } from '../dogs'
 import { loadSoloRecord } from '../soloResults'
 import './ProfilePage.css'
 
@@ -196,12 +197,21 @@ function SignedInProfile({
 }
 
 function PlayerId({ name }: { name: string }) {
+  const dog = useDog()
   return (
     <div className="profile-id">
       <div className="profile-avatar">
-        <BarkMark className="profile-mark" />
+        <DogSprite dog={dog} scale={1.5} className="profile-dog" label={`${dog.name} the ${dog.breed}`} />
       </div>
-      <h2>{name}</h2>
+      <div>
+        <h2>{name}</h2>
+        <p className="quiet">
+          With {dog.name} the {dog.breed} ·{' '}
+          <Link className="text-button" to="/#your-dog">
+            Change dog
+          </Link>
+        </p>
+      </div>
     </div>
   )
 }

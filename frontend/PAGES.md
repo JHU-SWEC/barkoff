@@ -27,11 +27,11 @@ The site opens on Home. Sign in lives in the top bar and on Profile. A scored So
 | Route | Page | Status | What's real today | What it's waiting on |
 | --- | --- | --- | --- | --- |
 | `/login` | Login | Partly real | Create an account or sign in with email and password; continue as guest | Google and Apple sign-in |
-| `/` | Home | Partly real | Mode cards, Mic check, Elo/record when signed in, Top dogs from `/api/leaderboard` | — |
+| `/` | Home | Partly real | Mode cards, dog picker (8 dogs, saved in this browser), Mic check, Elo/record when signed in, Top dogs from `/api/leaderboard` | Saving the dog pick to the account |
 | `/solo` | Single player | **Real** | The whole recorder: record, countdown, calibration, camera check, scoring; saves scores in this browser; when signed in, also uploads the audio clip | Calibration synced to the account |
-| `/duel` | Duel | Stub | Layout only, sample opponent | Matchmaking queue, realtime server, synced rounds |
-| `/results` | Results | Partly real | `?mode=solo`: the latest scored take, its breakdown, personal best, and replay when the clip was uploaded. Without it: sample duel | Duels for real rounds |
-| `/profile` | Profile | Partly real | Mic check, display name, saved bark replays when signed in | Saving Elo from real duels, match history |
+| `/duel` | Duel | **Real** (guests) | Full-screen fighting game. Camera gate (fit the outline to continue), Elo queue with a walking search screen or practice vs a bot (easy, normal, hard), stage roulette, best of three with a 5 s bark window on the server's clock, your face on your dog, both barks scored by the server, Elo update. Open two tabs to duel yourself | Accounts (guest ratings live in server memory); a socket instead of polling |
+| `/results` | Results | Partly real | `?mode=solo`: the latest scored take, its breakdown, personal best, and replay when the clip was uploaded. From a finished duel: its real rounds. Otherwise: sample duel | Loading a past duel by id |
+| `/profile` | Profile | Partly real | Mic check, display name, your dog, saved bark replays when signed in | Saving Elo from real duels, match history |
 | `/leaderboard` | Leaderboard | **Real** | Live rankings from the `leaderboard` table | Elo changes from ranked duels |
 
 Anything else redirects to Home. Sample content lives in `src/sampleData.ts`, and every stub says so on the page. As a real API lands, delete its export and the compiler will point at each place to replace.
@@ -40,9 +40,9 @@ Anything else redirects to Home. Sample content lives in `src/sampleData.ts`, an
 
 1. ~~**Solo to Results.**~~ Done: scored takes are saved in `src/soloResults.ts` (localStorage) and shown on Results. Takes' audio still doesn't survive navigation.
 2. **Mic check gate.** Send first-time players to calibration before their first bark.
-3. ~~**Accounts.**~~ Email, password, display name, and solo clip uploads are in Postgres (+ local object storage). Elo stays at the starting 1000 until duels exist.
-4. **Duel.** Queue, match found, synced rounds, then Results and Elo.
-5. **Leaderboard.** Comes almost free once duels record Elo.
+3. ~~**Accounts.**~~ Email, password, display name, and solo clip uploads are in Postgres (+ local object storage).
+4. ~~**Duel.**~~ Done for guests: `backend/duels.py` and `matchmaking.py`, `src/useDuel.ts`. Moves onto accounts next.
+5. ~~**Leaderboard.**~~ Reads the `leaderboard` table; Elo moves once duels save to accounts.
 
 ## Decisions needed
 

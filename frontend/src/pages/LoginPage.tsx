@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { loginAccount, registerAccount, useAccount } from '../account'
+import { DogSprite } from '../components/DogSprite'
+import { dogById } from '../dogs'
 import './LoginPage.css'
 
 export default function LoginPage() {
@@ -34,6 +36,12 @@ export default function LoginPage() {
     <main className="login">
       <title>{creating ? 'Create account' : 'Sign in'} · Bark Off</title>
       <div className="login-poster on-ink">
+        {/* The pack, mid-bark. */}
+        <div className="login-pack" aria-hidden="true">
+          {['corgi', 'husky', 'pug', 'beagle'].map((id, i) => (
+            <DogSprite key={id} dog={dogById(id)} scale={2} barking={i % 2 === 0} flip={i % 2 === 1} />
+          ))}
+        </div>
         <p className="login-wordmark">
           Bark
           <br />
