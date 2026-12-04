@@ -186,7 +186,7 @@ function fromDuel(view: DuelView): DuelSummary {
 
 // Sample barks only have the three scores; fill in the rest from loudness.py's mapping.
 function withDetail(b: SampleBark): Bark {
-  const over = -10 + 25 * b.loudness
+  const over = -10 + 28 * b.loudness // loudness.py: 0 at -10 LU, 1 at +18 LU
   return {
     ...b,
     lufs: -30 + over,
@@ -405,7 +405,7 @@ function DuelResults() {
             <dt>Loudness</dt>
             <dd>
               The loudest 400 ms of the take, against your calibrated speaking voice: 0 at 10 LU under it, 1 at
-              15 LU over it.
+              18 LU over it.
             </dd>
           </div>
           <div className="row">

@@ -110,7 +110,7 @@ Score     0.50  (loudness; likeness must reach 0.3)
 ```
 
 Loudness is the loudest 400 ms window, so a click or mic bump can't count.
-It scores 0 at 10 LU under your speaking voice and 1 at 15 LU over it, and
+It scores 0 at 10 LU under your speaking voice and 1 at 18 LU over it, and
 0 if the take barely clears the room noise. Without a calibration file it
 assumes a typical speaking voice (-30 LUFS). These constants are at the top
 of `loudness.py`.

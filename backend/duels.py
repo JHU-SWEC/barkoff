@@ -34,6 +34,7 @@ import secrets
 from dataclasses import dataclass, field
 
 import elo
+from loudness import FULL_LU, ZERO_LU
 from matchmaking import Matchmaker
 
 # Stage-select roulette (about 3.4 s on the page), then the VS screen.
@@ -381,8 +382,8 @@ class Arena:
         loudness = min(1.0, max(0.02, self._rng.gauss(spec["mean"], spec["spread"])))
         likeness = self._rng.uniform(0.35, 0.95)
         score = loudness
-        # The loudness mapping run backwards (loudness.py: 0 at -10 LU, 1 at +15 LU, typical voice -30 LUFS).
-        over = round(-10 + 25 * loudness, 1)
+        # The loudness mapping run backwards (loudness.py: 0 at ZERO_LU, 1 at FULL_LU, typical voice -30 LUFS).
+        over = round(ZERO_LU + (FULL_LU - ZERO_LU) * loudness, 1)
         heard = "Bark" if likeness > 0.6 else "Dog" if likeness > 0.35 else "Animal"
         return Bark(
             round(score, 4), round(loudness, 4), round(likeness, 4),
