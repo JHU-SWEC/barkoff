@@ -3,6 +3,7 @@ import { logoutAccount, useAccount } from '../account'
 import { useDog } from '../dogs'
 import { playClickBark, setMuted, useMuted } from '../sfx'
 import { BarkMark } from './BarkMark'
+import { ChallengeBanner } from './ChallengeBanner'
 import { DogSprite } from './DogSprite'
 import './AppShell.css'
 
@@ -56,6 +57,7 @@ export function AppShell() {
 
   return (
     <>
+      <ChallengeBanner />
       <header className="topbar on-ink">
         <div className="column topbar-inner">
           <Link className="brand" to="/" aria-label="Bark Off home">

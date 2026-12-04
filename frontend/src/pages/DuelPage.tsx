@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { useAccount } from '../account'
 import { listFriends, type Friend } from '../friends'
 import { useFaceLink } from '../useFaceLink'
@@ -569,6 +569,17 @@ export default function DuelPage() {
     void duel.accept(fighter.trim(), myDog.id, challengeId)
   }
 
+  // Accepted from the banner on another page: accept here once the camera check passes.
+  const location = useLocation()
+  const fromBanner = (location.state as { acceptChallenge?: string } | null)?.acceptChallenge ?? null
+  const readyToAccept = fromBanner != null && positioned && guide.status === 'on' && !view && !searching
+  useEffect(() => {
+    if (!readyToAccept || !fromBanner) return
+    navigate('.', { replace: true, state: null }) // once, even after a refresh
+    void acceptChallenge(fromBanner)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readyToAccept, fromBanner])
+
   const leave = () => {
     if (stage.kind === 'queue' || stage.kind === 'challenge') void duel.cancel()
     if (document.fullscreenElement) void document.exitFullscreen()
@@ -830,7 +841,11 @@ export default function DuelPage() {
         <p className="gate-prompt" aria-live="polite">
           {cameraOn ? FIT_PROMPT[guide.fit] : 'Your camera checks you’re not barking into the mic.'}
         </p>
-        <p className="gate-note">Fit your head and shoulders inside the outline to continue.</p>
+        <p className="gate-note">
+          {fromBanner
+            ? 'Fit your head and shoulders inside the outline to accept the challenge.'
+            : 'Fit your head and shoulders inside the outline to continue.'}
+        </p>
       </section>
 
       {/* Out of position mid-game: the call goes up over your dog. */}
