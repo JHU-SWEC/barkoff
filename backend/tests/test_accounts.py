@@ -41,3 +41,42 @@ def test_login_without_database(monkeypatch):
     status, body, _headers = handler.sent
     assert status == 503
     assert "Postgres" in body["error"]
+
+
+def _oauth_user(**overrides):
+    user = {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "email": "pup@example.com",
+        "email_confirmed_at": "2026-12-01T00:00:00Z",
+        "app_metadata": {"provider": "google", "providers": ["google"]},
+        "user_metadata": {"full_name": "Good  Boy"},
+    }
+    return {**user, **overrides}
+
+
+@pytest.mark.parametrize(
+    "user, status",
+    [
+        (_oauth_user(app_metadata={"provider": "email", "providers": ["email"]}), 403),
+        (_oauth_user(email_confirmed_at=None), 403),
+        (_oauth_user(email=None), 403),
+    ],
+)
+def test_oauth_rejects_before_touching_the_db(user, status):
+    with pytest.raises(accounts.AccountError) as err:
+        accounts.oauth_login({"accessToken": "t"}, fetch_user=lambda _: user)
+    assert err.value.status == status
+
+
+def test_oauth_needs_a_token():
+    with pytest.raises(accounts.AccountError) as err:
+        accounts.oauth_login({}, fetch_user=lambda _: _oauth_user())
+    assert err.value.status == 400
+
+
+def test_oauth_names():
+    assert accounts._oauth_name(_oauth_user()) == "Good Boy"
+    assert accounts._oauth_name(_oauth_user(user_metadata={})) == "pup"
+    assert accounts._oauth_name(_oauth_user(user_metadata={"name": "x" * 40})) == "x" * 24
+    assert accounts._oauth_name(_oauth_user(email="a@b.co", user_metadata={})).startswith("Player ")
+    assert not accounts.verify_password("oauth", accounts.NO_PASSWORD)

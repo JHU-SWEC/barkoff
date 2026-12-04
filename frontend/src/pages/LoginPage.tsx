@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { loginAccount, registerAccount, useAccount } from '../account'
+import { loginAccount, oauthLogin, oauthUrl, registerAccount, useAccount, type OAuthProvider } from '../account'
 import { DogSprite } from '../components/DogSprite'
 import { dogById } from '../dogs'
 import './LoginPage.css'
@@ -14,6 +14,23 @@ export default function LoginPage() {
   const [displayName, setDisplayName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  // Back from Google or Apple: Supabase puts the token (or an error) in the URL fragment.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.hash.slice(1))
+    const token = params.get('access_token')
+    const failed = params.get('error_description')
+    if (!token && !failed) return
+    // Drop the token from the address bar and history.
+    window.history.replaceState(null, '', window.location.pathname)
+    const done = token ? oauthLogin(token) : Promise.reject(new Error(failed ?? 'Sign-in was cancelled.'))
+    done
+      .then((account) => {
+        setAccount(account)
+        navigate('/')
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Could not sign in.'))
+  }, [navigate, setAccount])
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -54,7 +71,7 @@ export default function LoginPage() {
         <form className="login-form" onSubmit={onSubmit}>
           <h1>{creating ? 'Create account' : 'Sign in'}</h1>
           <p className="subline">
-            Email and a display name are saved in Postgres. Google and Apple sign-in aren’t set up.
+            Use your email, or sign in with Google or Apple.
           </p>
 
           <div className="login-fields">
@@ -100,12 +117,8 @@ export default function LoginPage() {
               </p>
             )}
             <p className="login-or">or</p>
-            <button className="button button-secondary" type="button" disabled>
-              Continue with Google
-            </button>
-            <button className="button button-secondary" type="button" disabled>
-              Continue with Apple
-            </button>
+            <OAuthButton provider="google" label="Continue with Google" />
+            <OAuthButton provider="apple" label="Continue with Apple" />
           </div>
 
           <button
@@ -125,5 +138,21 @@ export default function LoginPage() {
         </form>
       </div>
     </main>
+  )
+}
+
+function OAuthButton({ provider, label }: { provider: OAuthProvider; label: string }) {
+  const href = oauthUrl(provider)
+  if (!href) {
+    return (
+      <button className="button button-secondary" type="button" disabled title="Set VITE_SUPABASE_URL to enable">
+        {label}
+      </button>
+    )
+  }
+  return (
+    <a className="button button-secondary" href={href}>
+      {label}
+    </a>
   )
 }

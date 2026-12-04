@@ -10,6 +10,8 @@ CREATE TABLE users (
     elo integer NOT NULL DEFAULT 1000,
     wins integer NOT NULL DEFAULT 0,
     losses integer NOT NULL DEFAULT 0,
+    -- Set for Google/Apple sign-in (Supabase Auth user id); those accounts have no usable password.
+    supabase_user_id uuid UNIQUE,
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT users_display_name_len CHECK (char_length(display_name) BETWEEN 2 AND 24),
     CONSTRAINT users_elo_nonnegative CHECK (elo >= 0),

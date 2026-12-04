@@ -18,6 +18,7 @@ POST /api/score?sr=48000[&noise_lufs=-58.2&speech_lufs=-27.5]
 Accounts (accounts.py; need Postgres and DATABASE_URL, session in an HttpOnly cookie):
     POST   /api/register  {"email", "password", "displayName"}
     POST   /api/login     {"email", "password"}
+    POST   /api/login/oauth  {"accessToken"}  a Supabase Auth token from Google or Apple sign-in
     POST   /api/logout
     GET    /api/me        -> {"account": {...} | null}
     PATCH  /api/me        {"displayName"}
@@ -206,6 +207,7 @@ class Handler(BaseHTTPRequestHandler):
             ("PATCH", "/api/me"): "profile",
             ("POST", "/api/register"): "register",
             ("POST", "/api/login"): "login",
+            ("POST", "/api/login/oauth"): "oauth",
             ("POST", "/api/logout"): "logout",
         }
         if (method, path) in actions:

@@ -50,6 +50,23 @@ export function loginAccount(email: string, password: string) {
   return post('/api/login', { email, password })
 }
 
+// Google and Apple sign-in run through Supabase Auth, which sends the browser back to /login with an
+// access token in the URL fragment. The server trades that token for its own session cookie.
+export type OAuthProvider = 'google' | 'apple'
+
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined
+
+/** Where the Google/Apple button sends you, or null when Supabase isn't configured. */
+export function oauthUrl(provider: OAuthProvider): string | null {
+  if (!SUPABASE_URL) return null
+  const back = `${window.location.origin}/login`
+  return `${SUPABASE_URL}/auth/v1/authorize?provider=${provider}&redirect_to=${encodeURIComponent(back)}`
+}
+
+export function oauthLogin(accessToken: string) {
+  return post('/api/login/oauth', { accessToken })
+}
+
 export function logoutAccount() {
   return post('/api/logout')
 }

@@ -16,6 +16,7 @@
 | `db/003_leaderboard.sql` | Migration if the DB was created before the leaderboard table |
 | `db/004_rounds.sql` | Migration if the DB was created before duels were saved (rounds go up to 5) |
 | `db/005_rls.sql` | Migration: row level security on every table, so Supabase's public Data API can't read them |
+| `db/006_oauth.sql` | Migration: `users.supabase_user_id` for Google/Apple sign-in |
 | `duels.py` | Ranked duels: players, best-of-three rounds on the server clock, Elo at the end |
 | `matches.py` | Saves a finished ranked duel (match, rounds, both players' Elo and record) and serves `GET /api/matches` |
 | `matchmaking.py` | The ranked queue: pairs players by Elo, widening the range the longer they wait |
@@ -60,6 +61,37 @@ The server keeps a small connection pool and caches duel session checks for
 30 s, so a remote database doesn't slow down duel polling. Supabase only holds
 data: `server.py` (scoring and duels) still runs on its own host. Free projects
 pause after a week without activity.
+
+## Google and Apple sign-in
+
+Supabase Auth handles the Google and Apple sign-in itself. The login page sends you
+to `<SUPABASE_URL>/auth/v1/authorize?provider=google|apple`, and Supabase returns
+you to `/login` with an access token in the URL fragment. The page posts that
+token to `POST /api/login/oauth`. The server asks Supabase who the token belongs
+to (`/auth/v1/user`) and then issues its usual session cookie, so Elo, duels and
+clips work the same as for an email account.
+
+- **New player:** a `users` row with the name from Google or Apple and no usable password.
+- **Email already registered with a password:** the Google or Apple sign-in links
+  to that account (the email must be verified), so one player keeps one rating.
+- Only identities that come from Google or Apple are accepted, and only with a verified email.
+
+Setup, in the Supabase dashboard:
+
+1. **Authentication → URL Configuration:** set **Site URL** to the Vercel URL. Add
+   `https://<your-app>.vercel.app/login` and `http://localhost:5173/login` to
+   **Redirect URLs**.
+2. **Authentication → Sign In / Providers → Google:** enable it and paste a client ID and secret.
+   To get them, create an OAuth client in Google Cloud Console (APIs & Services →
+   Credentials, type "Web application"). Use
+   `https://<ref>.supabase.co/auth/v1/callback` as its authorized redirect URI.
+3. **Apple:** this needs a paid Apple Developer account ($99/year). Create a
+   Services ID and a Sign in with Apple key, then follow the steps on the
+   Supabase Apple provider page. Until Apple is enabled, its button returns an error message.
+
+The frontend reads `VITE_SUPABASE_URL` from `frontend/.env`. That file is committed
+because the value is public. The server uses its existing `SUPABASE_URL` and
+`SUPABASE_SERVICE_ROLE_KEY`.
 
 ## Score a take
 
