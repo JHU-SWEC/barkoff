@@ -308,7 +308,8 @@
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: start;
   gap: 16px;
-  padding: 16px 24px;
+  /* Side padding clears the exit button in the top-left corner (mirrored to keep the bars even). */
+  padding: 16px 124px;
   background: linear-gradient(rgb(15 11 10 / 80%), transparent);
 }
 
@@ -853,8 +854,18 @@
   stroke: none;
 }
 
-:where(.game) .tool-gap {
-  display: none;
+/* Exit: top-left, above every overlay (gate 35, menu 30, error 40). */
+:where(.game) .game-exit {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 96px;
+  padding: 0;
 }
 
 .game-error {
@@ -1466,7 +1477,17 @@
 
   :where(.game) .hud {
     gap: 8px;
-    padding: 10px 12px;
+    padding: 10px 58px;
+  }
+
+  :where(.game) .game-exit {
+    top: 10px;
+    left: 12px;
+    width: 38px;
+  }
+
+  :where(.game) .game-exit-label {
+    display: none;
   }
 
   :where(.game) .hp-portrait .portrait,
@@ -1508,10 +1529,6 @@
 @media (max-width: 560px) {
   :where(.game) .hp-portrait {
     display: none;
-  }
-
-  .game-tools .tool:not(.tool-icon) {
-    padding: 0 10px;
   }
 
   :where(.game) .menu-panel {
