@@ -20,6 +20,7 @@
 | `duels.py` | Ranked duels: players, best-of-three rounds on the server clock, Elo at the end |
 | `matches.py` | Saves a finished ranked duel (match, rounds, both players' Elo and record) and serves `GET /api/matches` |
 | `matchmaking.py` | The ranked queue: pairs players by Elo, widening the range the longer they wait |
+| `profanity.py` | Blocks slurs and obscene words in display names, guest names and new emails (see its docstring for how it avoids blocking names like Cassandra) |
 | `elo.py` | Elo expectation and update (K = 32, start 1200) |
 | `benchmark/` | Labelled clips and the likeness report |
 | `tests/` | pytest suite |

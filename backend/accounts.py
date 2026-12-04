@@ -23,6 +23,8 @@ from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 
+from profanity import is_profane, is_profane_email
+
 try:
     import psycopg
     from psycopg import errors as pg_errors
@@ -157,7 +159,17 @@ def _clean_name(value: object) -> str:
     name = " ".join(str(value or "").split())
     if not 2 <= len(name) <= 24:
         raise AccountError(400, "Display name needs 2 to 24 characters.")
+    if is_profane(name):
+        raise AccountError(400, "That name isn't allowed. Pick another.")
     return name
+
+
+def _clean_new_email(value: object) -> str:
+    """For new accounts only, so an existing account can always still sign in."""
+    email = _clean_email(value)
+    if is_profane_email(email):
+        raise AccountError(400, "That email address isn't allowed here.")
+    return email
 
 
 def _read_json(handler: BaseHTTPRequestHandler) -> dict:
@@ -199,7 +211,7 @@ def _token_hash(token: str) -> str:
 
 
 def register(body: dict) -> tuple[dict, str]:
-    email = _clean_email(body.get("email"))
+    email = _clean_new_email(body.get("email"))
     password = _clean_password(body.get("password"))
     display_name = _clean_name(body.get("displayName"))
     with _connect() as conn:
@@ -251,7 +263,8 @@ def _oauth_name(user: dict) -> str:
     meta = user.get("user_metadata") or {}
     raw = meta.get("full_name") or meta.get("name") or str(user.get("email") or "").split("@")[0]
     name = " ".join(str(raw).split())[:24]
-    return name if len(name) >= 2 else f"Player {1000 + secrets.randbelow(9000)}"
+    # The player can't pick their Google/Apple name, so a bad one becomes a neutral one (renamable on Profile).
+    return name if len(name) >= 2 and not is_profane(name) else f"Player {1000 + secrets.randbelow(9000)}"
 
 
 def oauth_login(body: dict, fetch_user=_supabase_user) -> tuple[dict, str]:
@@ -280,6 +293,7 @@ def oauth_login(body: dict, fetch_user=_supabase_user) -> tuple[dict, str]:
                 (user["id"], email),
             ).fetchone()
         if row is None:
+            _clean_new_email(email)
             try:
                 row = conn.execute(
                     f"""

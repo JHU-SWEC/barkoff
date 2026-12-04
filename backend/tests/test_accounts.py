@@ -80,3 +80,13 @@ def test_oauth_names():
     assert accounts._oauth_name(_oauth_user(user_metadata={"name": "x" * 40})) == "x" * 24
     assert accounts._oauth_name(_oauth_user(email="a@b.co", user_metadata={})).startswith("Player ")
     assert not accounts.verify_password("oauth", accounts.NO_PASSWORD)
+
+
+def test_names_and_new_emails_are_checked_for_profanity():
+    with pytest.raises(accounts.AccountError):
+        accounts._clean_name("Big Sh1t")
+    assert accounts._clean_name("Cassandra") == "Cassandra"
+    with pytest.raises(accounts.AccountError):
+        accounts._clean_new_email("fuck.you@example.com")
+    assert accounts._clean_email("fuck.you@example.com")  # existing accounts can still sign in
+    assert accounts._oauth_name(_oauth_user(user_metadata={"full_name": "F U C K"})).startswith("Player ")
