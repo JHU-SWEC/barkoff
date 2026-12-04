@@ -322,7 +322,5 @@ def handle(handler: BaseHTTPRequestHandler, method: str) -> None:
         handler._send_json(err.status, {"error": err.message})
     except accounts.AccountError as err:
         handler._send_json(err.status, {"error": err.message})
-    except NotImplementedError as err:
-        handler._send_json(501, {"error": str(err)})
     except Exception as err:
         handler._send_json(500, {"error": str(err)})

@@ -1,8 +1,11 @@
+import urllib.error
+import urllib.request
+from io import BytesIO
 from pathlib import Path
 
 import pytest
 
-from storage import LocalObjectStorage, get_storage
+from storage import LocalObjectStorage, SupabaseObjectStorage, get_storage
 
 
 def test_local_round_trip(tmp_path: Path):
@@ -32,7 +35,57 @@ def test_factory_default_is_local(monkeypatch, tmp_path: Path):
     assert (tmp_path / "a" / "b.webm").read_bytes() == b"1"
 
 
-def test_s3_not_wired_yet(monkeypatch):
-    monkeypatch.setenv("CLIP_STORAGE", "s3")
-    with pytest.raises(NotImplementedError):
+def test_supabase_factory(monkeypatch):
+    monkeypatch.setenv("CLIP_STORAGE", "supabase")
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    with pytest.raises(ValueError):
         get_storage()
+    monkeypatch.setenv("SUPABASE_URL", "https://proj.supabase.co/")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "secret")
+    store = get_storage()
+    assert isinstance(store, SupabaseObjectStorage)
+    assert store.base == "https://proj.supabase.co/storage/v1/object/clips"
+
+
+class _FakeBucket:
+    """Stands in for urlopen: an in-memory bucket that answers like Supabase Storage."""
+
+    def __init__(self):
+        self.objects: dict[str, tuple[bytes, str]] = {}
+        self.requests = []
+
+    def __call__(self, req, timeout=None):
+        self.requests.append(req)
+        key = req.full_url.split("/object/clips/", 1)[1]
+        if req.get_method() == "POST":
+            self.objects[key] = (req.data, req.get_header("Content-type"))
+            body, headers = b"{}", {}
+        elif key not in self.objects:
+            raise urllib.error.HTTPError(req.full_url, 400, "not found", {}, BytesIO(b"{}"))
+        elif req.get_method() == "GET":
+            data, content_type = self.objects[key]
+            body, headers = data, {"Content-Type": content_type}
+        else:
+            del self.objects[key]
+            body, headers = b"[]", {}
+        res = BytesIO(body)
+        res.headers = headers
+        return res
+
+
+def test_supabase_round_trip(monkeypatch):
+    bucket = _FakeBucket()
+    monkeypatch.setattr(urllib.request, "urlopen", bucket)
+    store = SupabaseObjectStorage("https://proj.supabase.co", "secret", "clips")
+    store.put("user-1/clip 1.webm", b"bark-bytes", "audio/webm")
+    first = bucket.requests[0]
+    assert first.full_url == "https://proj.supabase.co/storage/v1/object/clips/user-1/clip%201.webm"
+    assert first.get_header("Authorization") == "Bearer secret"
+    assert first.get_header("X-upsert") == "true"
+    assert store.open("user-1/clip 1.webm") == (b"bark-bytes", "audio/webm")
+    store.delete("user-1/clip 1.webm")
+    store.delete("user-1/clip 1.webm")  # already gone: no error, like the local store
+    with pytest.raises(FileNotFoundError):
+        store.open("user-1/clip 1.webm")
+    with pytest.raises(ValueError):
+        store.put("../escape.webm", b"x", "audio/webm")

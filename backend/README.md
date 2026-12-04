@@ -10,11 +10,12 @@
 | `accounts.py` | Email accounts and session cookies. Needs `DATABASE_URL` and Postgres (`docker compose up -d` from the repo root) |
 | `clips.py` | Upload/list/replay bark recordings (signed in). Metadata in Postgres; bytes via `storage.py` |
 | `leaderboard.py` | `leaderboard` table + `GET /api/leaderboard` (public). Synced from users / solo bests |
-| `storage.py` | Replaceable object storage. Default `CLIP_STORAGE=local` → `backend/data/clips/`. `s3` reserved for later |
+| `storage.py` | Clip storage. Default `CLIP_STORAGE=local` → `backend/data/clips/`; `CLIP_STORAGE=supabase` → a private Supabase Storage bucket |
 | `db/schema.sql` | Users, sessions, clips, leaderboard, and the tables duels will fill in |
 | `db/002_clips.sql` | Migration if the DB was created before the clips table |
 | `db/003_leaderboard.sql` | Migration if the DB was created before the leaderboard table |
 | `db/004_rounds.sql` | Migration if the DB was created before duels were saved (rounds go up to 5) |
+| `db/005_rls.sql` | Migration: row level security on every table, so Supabase's public Data API can't read them |
 | `duels.py` | Ranked duels: players, best-of-three rounds on the server clock, Elo at the end |
 | `matches.py` | Saves a finished ranked duel (match, rounds, both players' Elo and record) and serves `GET /api/matches` |
 | `matchmaking.py` | The ranked queue: pairs players by Elo, widening the range the longer they wait |
@@ -32,6 +33,33 @@ python -m venv .venv
 source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
+
+## Running on Supabase
+
+Local Postgres (`docker compose up -d`) and local clip files are the default.
+To use Supabase for the database and clip storage instead:
+
+1. Create a Supabase project. In its SQL editor, run `db/schema.sql`. On a
+   database made from an older schema, run the missing `db/00*.sql`
+   migrations instead, including `005_rls.sql`.
+2. In Storage, create a **private** bucket named `clips`.
+3. Before `python server.py`, set:
+
+   ```bash
+   export DATABASE_URL='postgresql://postgres.<ref>:<db password>@<region>.pooler.supabase.com:5432/postgres'
+   export CLIP_STORAGE=supabase
+   export SUPABASE_URL='https://<ref>.supabase.co'
+   export SUPABASE_SERVICE_ROLE_KEY='<service_role key>'
+   ```
+
+   Use the **session** pooler (port 5432) or the direct connection, not the
+   transaction pooler on 6543. The service role key bypasses all access rules:
+   keep it on the server and out of git (`.env` is ignored).
+
+The server keeps a small connection pool and caches duel session checks for
+30 s, so a remote database doesn't slow down duel polling. Supabase only holds
+data: `server.py` (scoring and duels) still runs on its own host. Free projects
+pause after a week without activity.
 
 ## Score a take
 

@@ -114,3 +114,14 @@ CREATE TABLE rounds (
     CONSTRAINT rounds_index CHECK (round_index BETWEEN 1 AND 5),
     CONSTRAINT rounds_one_per_index UNIQUE (match_id, round_index)
 );
+
+-- No policies on purpose: the server connects as the owner (bypasses RLS); on Supabase this hides
+-- every table from the anon/authenticated Data API roles. See 005_rls.sql.
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clips ENABLE ROW LEVEL SECURITY;
+ALTER TABLE solo_bests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE leaderboard ENABLE ROW LEVEL SECURITY;
+ALTER TABLE calibrations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE matches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rounds ENABLE ROW LEVEL SECURITY;

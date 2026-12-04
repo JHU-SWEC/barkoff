@@ -103,6 +103,11 @@ def save_ranked(duel, arena) -> None:
 
 arena = Arena(on_ranked_finish=save_ranked)
 
+# Session token -> (user id, checked at). Duel polls come twice a second; this keeps them off the DB.
+# shortcut: a logged-out session can keep polling a duel for up to SESSION_CACHE_S; invalidate on logout if that matters.
+SESSION_CACHE_S = 30.0
+_session_ids: dict[str, tuple[str, float]] = {}
+
 
 class BadRequest(Exception):
     pass
@@ -271,9 +276,23 @@ class Handler(BaseHTTPRequestHandler):
     def _player(self, query: dict) -> str:
         """The player_id this request acts for. An account id needs that account's session."""
         pid = player_id(query.get("player_id", [None])[0])
-        if not pid.startswith(GUEST_PREFIX) and (self._user() or {}).get("id") != pid:
+        if not pid.startswith(GUEST_PREFIX) and self._user_id() != pid:
             raise Unauthorized("Sign in again to keep playing.")
         return pid
+
+    def _user_id(self) -> str | None:
+        token = accounts.session_token(self)
+        if not token:
+            return None
+        cached = _session_ids.get(token)
+        if cached and time.time() - cached[1] < SESSION_CACHE_S:
+            return cached[0]
+        user = self._user()
+        if user is None:
+            _session_ids.pop(token, None)
+            return None
+        _session_ids[token] = (user["id"], time.time())
+        return user["id"]
 
     def _read_json(self) -> dict:
         length = int(self.headers.get("Content-Length", "0") or 0)
