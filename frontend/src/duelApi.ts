@@ -112,6 +112,19 @@ export const leaveQueue = (playerId: string) =>
 export const forfeitDuel = (playerId: string) =>
   call<QueueStatus>('POST', `/api/duels/forfeit?${q(playerId)}`, { keepalive: true })
 
+export interface MatchSummary {
+  id: string
+  finishedAt: string
+  result: 'win' | 'loss' | 'draw'
+  eloChange: number
+  opponent: string
+  rounds: number
+}
+
+/** The signed-in player's recent ranked duels. */
+export const fetchMatches = (limit = 10) =>
+  call<{ matches: MatchSummary[] }>('GET', `/api/matches?limit=${limit}`).then((r) => r.matches)
+
 export type BotLevel = 'easy' | 'normal' | 'hard'
 
 export const startBotDuel = (playerId: string, level: BotLevel) =>

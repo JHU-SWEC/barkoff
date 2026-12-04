@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { fetchAccount, useAccount } from './account'
 import type { Calibration } from './calibration'
 import {
   forfeitDuel,
@@ -56,7 +57,10 @@ function message(err: unknown): string {
 }
 
 export function useDuel() {
-  const [id] = useState(playerId)
+  // Signed in, you duel as your account (the server checks the session cookie); otherwise as this tab's guest.
+  const { account, setAccount } = useAccount()
+  const [guestId] = useState(playerId)
+  const id = account?.id ?? guestId
   const [stage, setStage] = useState<DuelStage>({ kind: 'lobby' })
   const [error, setError] = useState<string | null>(null)
   const clock = useRef({ offset: 0, rttMs: Infinity })
@@ -208,6 +212,13 @@ export function useDuel() {
       clearInterval(timer)
     }
   }, [duelId, over, id, synced])
+
+  // A ranked result moved your Elo and record: reload the account so Home and Profile show it.
+  const rankedOver = over && stage.kind === 'duel' && stage.view.ranked
+  const signedIn = account != null
+  useEffect(() => {
+    if (rankedOver && signedIn) void fetchAccount().then((next) => next && setAccount(next))
+  }, [rankedOver, signedIn, setAccount])
 
   return { playerId: id, stage, error, serverNow, findMatch, playBot, cancel, submit, backToLobby }
 }

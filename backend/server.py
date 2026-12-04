@@ -31,8 +31,11 @@ GET /api/leaderboard?limit=50   accounts by Elo (leaderboard.py, public)
 
 Duels (see duels.py for the round timeline; all times are server epoch seconds,
 and every duel response carries server_now so clients can sync their clocks):
-    POST   /api/players                 {"id", "name", "dog"} -> player (guest, Elo 1200)
+    POST   /api/players                 {"id", "name", "dog"} -> player. Signed in: the account's
+                                        id, name, Elo and record (body id and name ignored).
+                                        Guests: id must start with "guest-", Elo 1200.
     POST   /api/queue?player_id=        join the ranked queue -> queue status
+                                        (accounts only when DATABASE_URL is set; guests can practice)
     GET    /api/queue?player_id=        poll ~1/s -> {"status": "waiting", "window", ...}
                                         or {"status": "matched", "duel_id"}
     DELETE /api/queue?player_id=        leave the queue
@@ -43,8 +46,11 @@ and every duel response carries server_now so clients can sync their clocks):
     POST   /api/duels/<id>/rounds/<n>?player_id=&sr=&position=[&noise_lufs=&speech_lufs=]
                                         a round's take, same body as /api/score;
                                         position is the camera verdict ("ok" or a foul)
+    GET    /api/matches?limit=20        the signed-in player's recent ranked duels (matches.py)
 
-Players and duels live in memory until profiles land, so a restart resets them.
+An account's player_id is its user id and only works with that account's session
+cookie. Duels run in memory; a ranked duel's result is saved to Postgres when it
+ends, so account ratings survive a restart. Guest ratings don't.
 
 Standard library only (plus likeness.py's own deps and psycopg for accounts/clips). Single-threaded on
 purpose: the TFLite interpreter is shared and not safe to call concurrently,
@@ -52,7 +58,9 @@ and it keeps duel state free of locks.
 """
 
 import json
+import os
 import re
+import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -63,6 +71,7 @@ import accounts
 import clips
 import leaderboard
 import likeness
+import matches
 import score as scorer
 from duels import Arena, DuelError, bark_from_score
 from loudness import Calibration
@@ -78,7 +87,21 @@ MAX_NAME = 24
 DUEL_ROUND = re.compile(r"^/api/duels/([A-Za-z0-9_-]+)/rounds/(\d+)$")
 DUEL = re.compile(r"^/api/duels/([A-Za-z0-9_-]+)$")
 
-arena = Arena()
+GUEST_PREFIX = "guest-"
+# With Postgres configured, ranked duels are between accounts so every rating is saved.
+ACCOUNTS = bool(os.environ.get("DATABASE_URL", "").strip())
+
+
+def save_ranked(duel, arena) -> None:
+    if any(pid.startswith(GUEST_PREFIX) for pid in duel.players):
+        return
+    try:
+        matches.save_duel(duel, arena)
+    except Exception as err:  # the duel is over either way; don't fail the player's request
+        print(f"Could not save duel {duel.id}: {err}", file=sys.stderr)
+
+
+arena = Arena(on_ranked_finish=save_ranked)
 
 
 class BadRequest(Exception):
@@ -86,6 +109,10 @@ class BadRequest(Exception):
 
 
 class NotFound(Exception):
+    pass
+
+
+class Unauthorized(Exception):
     pass
 
 
@@ -147,6 +174,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": str(err)})
         except DuelError as err:
             self._send_json(409, {"error": str(err)})
+        except Unauthorized as err:
+            self._send_json(401, {"error": str(err)})
         except NotFound as err:
             self._send_json(404, {"error": str(err)})
         except Exception as err:  # report model errors to the page instead of dropping the connection
@@ -177,6 +206,8 @@ class Handler(BaseHTTPRequestHandler):
             accounts.handle(self, actions[method, path])
         elif path == "/api/leaderboard" and method == "GET":
             leaderboard.handle(self)
+        elif path == "/api/matches" and method == "GET":
+            matches.handle(self)
         elif (path == "/api/clips" and method in ("GET", "POST")) or (path.startswith("/api/clips/") and method == "GET"):
             clips.handle(self, method)
         else:
@@ -190,13 +221,22 @@ class Handler(BaseHTTPRequestHandler):
             return score(audio, sr, parse_calibration_or_400(query))
         if path == "/api/players" and method == "POST":
             body = self._read_json()
-            player = arena.register(
-                player_id(body.get("id")), player_name(body.get("name")), str(body.get("dog", "shiba"))[:24]
-            )
+            dog = str(body.get("dog", "shiba"))[:24]
+            user = self._user()
+            if user is None:
+                pid = player_id(body.get("id"))
+                if not pid.startswith(GUEST_PREFIX):
+                    raise Unauthorized("Sign in again to play as your account.")
+                return arena.register(pid, player_name(body.get("name")), dog).public()
+            player = arena.register(user["id"], user["displayName"], dog)
+            # The account is the source of truth for rating and record.
+            player.elo, player.wins, player.losses = user["elo"], user["wins"], user["losses"]
             return player.public()
         if path == "/api/queue":
-            pid = player_id(query.get("player_id", [None])[0])
+            pid = self._player(query)
             if method == "POST":
+                if ACCOUNTS and pid.startswith(GUEST_PREFIX):
+                    raise Unauthorized("Sign in to play ranked. Guests can practice against a bot.")
                 return arena.join_queue(pid, now)
             if method == "GET":
                 return arena.queue_status(pid, now)
@@ -204,15 +244,15 @@ class Handler(BaseHTTPRequestHandler):
                 arena.leave_queue(pid)
                 return {"status": "idle"}
         if path == "/api/duels/forfeit" and method == "POST":
-            arena.forfeit(player_id(query.get("player_id", [None])[0]), now)
+            arena.forfeit(self._player(query), now)
             return {"status": "idle"}
         if path == "/api/duels/bot" and method == "POST":
-            pid = player_id(query.get("player_id", [None])[0])
+            pid = self._player(query)
             return arena.start_bot_duel(pid, query.get("level", ["normal"])[0], now)
         if (m := DUEL.match(path)) and method == "GET":
-            return arena.duel_view(m[1], player_id(query.get("player_id", [None])[0]), now)
+            return arena.duel_view(m[1], self._player(query), now)
         if (m := DUEL_ROUND.match(path)) and method == "POST":
-            pid = player_id(query.get("player_id", [None])[0])
+            pid = self._player(query)
             audio, sr = self._read_audio(query)
             # The same numbers as /api/score, top classes included, so results can say what was heard.
             result = score(audio, sr, parse_calibration_or_400(query))
@@ -220,6 +260,20 @@ class Handler(BaseHTTPRequestHandler):
             # Scoring takes a moment: judge the deadline by when the take arrived.
             return arena.submit(m[1], pid, int(m[2]), bark, now)
         raise NotFound("Not found")
+
+    def _user(self) -> dict | None:
+        """The signed-in account, or None for a guest (or when Postgres is down)."""
+        try:
+            return accounts.current_user(accounts.session_token(self))
+        except accounts.AccountError:
+            return None
+
+    def _player(self, query: dict) -> str:
+        """The player_id this request acts for. An account id needs that account's session."""
+        pid = player_id(query.get("player_id", [None])[0])
+        if not pid.startswith(GUEST_PREFIX) and (self._user() or {}).get("id") != pid:
+            raise Unauthorized("Sign in again to keep playing.")
+        return pid
 
     def _read_json(self) -> dict:
         length = int(self.headers.get("Content-Length", "0") or 0)

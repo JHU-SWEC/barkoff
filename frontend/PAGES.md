@@ -29,9 +29,9 @@ The site opens on Home. Sign in lives in the top bar and on Profile. A scored So
 | `/login` | Login | Partly real | Create an account or sign in with email and password; continue as guest | Google and Apple sign-in |
 | `/` | Home | Partly real | Mode cards, dog picker (8 dogs, saved in this browser), Mic check, Elo/record when signed in, Top dogs from `/api/leaderboard` | Saving the dog pick to the account |
 | `/solo` | Single player | **Real** | The whole recorder: record, countdown, calibration, camera check, scoring; saves scores in this browser; when signed in, also uploads the audio clip | Calibration synced to the account |
-| `/duel` | Duel | **Real** (guests) | Full-screen fighting game. Camera gate (fit the outline to continue), Elo queue with a walking search screen or practice vs a bot (easy, normal, hard), stage roulette, best of three with a 5 s bark window on the server's clock, your face on your dog, both barks scored by the server, Elo update. Open two tabs to duel yourself | Accounts (guest ratings live in server memory); a socket instead of polling |
+| `/duel` | Duel | **Real** | Full-screen fighting game. Camera gate (fit the outline to continue), Elo queue with a walking search screen or practice vs a bot (easy, normal, hard), stage roulette, best of three with a 5 s bark window on the server's clock, your face on your dog, both barks scored by the server, Elo update. Signed in, ranked results are saved to your account; guests can practice (and play ranked only when the server runs without Postgres). To duel yourself, sign in to two accounts in a normal and a private window | A socket instead of polling |
 | `/results` | Results | Partly real | `?mode=solo`: the latest scored take, its breakdown, personal best, and replay when the clip was uploaded. From a finished duel: its real rounds. Otherwise: sample duel | Loading a past duel by id |
-| `/profile` | Profile | Partly real | Mic check, display name, your dog, saved bark replays when signed in | Saving Elo from real duels, match history |
+| `/profile` | Profile | Partly real | Mic check, display name, your dog, Elo and record, recent ranked duels, saved bark replays when signed in | Opening a past duel's rounds |
 | `/leaderboard` | Leaderboard | **Real** | Live rankings from the `leaderboard` table | Elo changes from ranked duels |
 
 Anything else redirects to Home. Sample content lives in `src/sampleData.ts`, and every stub says so on the page. As a real API lands, delete its export and the compiler will point at each place to replace.
@@ -41,15 +41,15 @@ Anything else redirects to Home. Sample content lives in `src/sampleData.ts`, an
 1. ~~**Solo to Results.**~~ Done: scored takes are saved in `src/soloResults.ts` (localStorage) and shown on Results. Takes' audio still doesn't survive navigation.
 2. **Mic check gate.** Send first-time players to calibration before their first bark.
 3. ~~**Accounts.**~~ Email, password, display name, and solo clip uploads are in Postgres (+ local object storage).
-4. ~~**Duel.**~~ Done for guests: `backend/duels.py` and `matchmaking.py`, `src/useDuel.ts`. Moves onto accounts next.
-5. ~~**Leaderboard.**~~ Reads the `leaderboard` table; Elo moves once duels save to accounts.
+4. ~~**Duel.**~~ Done: `backend/duels.py`, `matchmaking.py` and `matches.py`, `src/useDuel.ts`. Ranked results save to accounts.
+5. ~~**Leaderboard.**~~ Reads the `leaderboard` table, which ranked duels update.
 
 ## Decisions needed
 
 - **Solo rules.** The README says one bark per run, 15 seconds. The page still has the recorder's 3 to 15 second lengths and unlimited retakes. Which do we ship?
 - **Mic check placement.** The README puts it before sign-in. It could also be a step inside Single player, which is where it lives now. A dedicated page would be an eighth route.
 - **Score scale.** The API returns 0 to 1, so a great bark reads `0.83`. Would `83` feel more like a game? It's a display-only change, but it should be consistent across every page.
-- **Guest play.** Can guests play ranked duels, or only solo? This decides whether Duel redirects to Login.
+- **Guest play.** Decided for now: with Postgres running, ranked duels need an account; guests practice against bots. Revisit if guests should get a separate ranked pool.
 - **Stack.** The README lists Next.js and Tailwind, but the frontend is Vite, React Router and plain CSS. Either update the README or plan the move before more pages are built.
 
 ## Working on a page

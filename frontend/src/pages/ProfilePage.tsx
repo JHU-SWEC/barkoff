@@ -8,6 +8,7 @@ import { Figure } from '../components/Figure'
 import { PageHeader } from '../components/PageHeader'
 import { StubNote } from '../components/StubNote'
 import { useDog } from '../dogs'
+import { fetchMatches, type MatchSummary } from '../duelApi'
 import { loadSoloRecord } from '../soloResults'
 import './ProfilePage.css'
 
@@ -125,7 +126,7 @@ function SignedInProfile({
   return (
     <>
       <PageHeader kicker="Your corner" title="Profile">
-        <p className="subline">Your name and scored recordings are saved to your account. Elo updates when duels exist.</p>
+        <p className="subline">Your name, scored recordings, Elo and ranked duels are saved to your account.</p>
       </PageHeader>
       <div className="profile-layout">
         <div className="profile-main">
@@ -185,14 +186,56 @@ function SignedInProfile({
               </ul>
             )}
           </section>
-          <section className="card" aria-labelledby="history-heading">
-            <h2 id="history-heading">Recent duels</h2>
-            <p className="quiet">No duels yet. Ranked matches aren’t recorded until the duel server exists.</p>
-          </section>
+          <RecentDuels accountId={account.id} />
         </div>
         <CalibrationSummary />
       </div>
     </>
+  )
+}
+
+const RESULT_LABEL = { win: 'Won', loss: 'Lost', draw: 'Drew' }
+
+function RecentDuels({ accountId }: { accountId: string }) {
+  const [matches, setMatches] = useState<MatchSummary[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    fetchMatches(10)
+      .then((next) => !cancelled && setMatches(next))
+      .catch((err) => !cancelled && setError(err instanceof Error ? err.message : 'Could not load duels.'))
+    return () => {
+      cancelled = true
+    }
+  }, [accountId])
+
+  return (
+    <section className="card" aria-labelledby="history-heading">
+      <h2 id="history-heading">Recent duels</h2>
+      {error ? (
+        <p className="quiet">{error}</p>
+      ) : matches == null ? (
+        <p className="quiet">Loading duels…</p>
+      ) : matches.length === 0 ? (
+        <p className="quiet">No ranked duels yet. Find a match on Duel.</p>
+      ) : (
+        <ol className="rows">
+          {matches.map((m) => (
+            <li className="row" key={m.id}>
+              <span>
+                {RESULT_LABEL[m.result]} vs {m.opponent}
+                <span className="quiet"> · {new Date(m.finishedAt).toLocaleDateString()}</span>
+              </span>
+              <span className="num">
+                {m.eloChange > 0 ? '+' : ''}
+                {m.eloChange} Elo
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   )
 }
 
