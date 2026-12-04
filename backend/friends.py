@@ -1,6 +1,7 @@
 """Friends: requests by username or email, accepting, removing. All routes need a signed-in player.
 
     GET    /api/friends                  -> {"friends": [...], "incoming": [...]}
+    GET    /api/friends/suggestions      -> {"suggestions": [...]}  quick add: up to 10, most mutual friends first
     POST   /api/friends  {"query"}       "@username", "username" or an email: send a request
     POST   /api/friends/<user_id>/accept accept their request
     DELETE /api/friends/<user_id>        decline a request, or remove a friend
@@ -49,6 +50,38 @@ def listing(user_id: str) -> dict:
             (user_id,),
         ).fetchall()
     return {"friends": [_player(r) for r in friends], "incoming": [_player(r) for r in incoming]}
+
+
+SUGGESTIONS = 10
+
+
+def suggestions(user_id: str, limit: int = SUGGESTIONS) -> list[dict]:
+    """Players you have no friendship or request with, most mutual friends first, then the newest.
+
+    shortcut: counts mutual friends for every account on each call; fine for thousands of players,
+    precompute or cap the candidates if the app gets much bigger.
+    """
+    with accounts.connect() as conn:
+        rows = conn.execute(
+            f"""
+            WITH linked AS (  -- friends and pending requests, either way
+                SELECT CASE WHEN requester_id = %(me)s THEN addressee_id ELSE requester_id END AS id, status
+                FROM friendships WHERE %(me)s IN (requester_id, addressee_id)
+            ),
+            mine AS (SELECT id FROM linked WHERE status = 'accepted')
+            SELECT {_PLAYER},
+                   (SELECT count(*) FROM friendships f
+                    WHERE f.status = 'accepted' AND u.id IN (f.requester_id, f.addressee_id)
+                      AND (CASE WHEN f.requester_id = u.id THEN f.addressee_id ELSE f.requester_id END)
+                          IN (SELECT id FROM mine)) AS mutual
+            FROM users u
+            WHERE u.id <> %(me)s AND u.id NOT IN (SELECT id FROM linked)
+            ORDER BY mutual DESC, u.created_at DESC
+            LIMIT %(limit)s
+            """,
+            {"me": user_id, "limit": limit},
+        ).fetchall()
+    return [{**_player(r[:4]), "mutual": r[4]} for r in rows]
 
 
 def request(user_id: str, query: str) -> dict:
@@ -130,6 +163,8 @@ def handle(handler: BaseHTTPRequestHandler, method: str) -> None:
     try:
         user = accounts.require_user(accounts.session_token(handler))
         parts = urlparse(handler.path).path.strip("/").split("/")  # api, friends[, id[, accept]]
+        if method == "GET" and parts[2:] == ["suggestions"]:
+            return handler._send_json(200, {"suggestions": suggestions(user["id"])})
         other = parts[2] if len(parts) > 2 else None
         if other is not None and not _UUID.match(other):
             raise accounts.AccountError(404, "Not found")
