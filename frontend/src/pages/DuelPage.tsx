@@ -712,11 +712,13 @@ export default function DuelPage() {
         />
       </header>
 
+      {/* Always on top (above the camera gate and menus), so there is a way out from every scene. */}
+      <button className="tool game-exit" onClick={leave} aria-label="Exit duel" title="Exit duel">
+        <span aria-hidden="true">←</span>
+        <span className="game-exit-label">Exit</span>
+      </button>
+
       <div className="game-tools">
-        <button className="tool" onClick={leave}>
-          ← Leave
-        </button>
-        <span className="tool-gap" />
         <SoundToggle className="tool tool-icon" />
         <button
           className="tool tool-icon"
