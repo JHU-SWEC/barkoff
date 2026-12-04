@@ -17,7 +17,9 @@ import json
 import os
 import re
 import secrets
-from contextlib import contextmanager
+import urllib.error
+import urllib.request
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 
@@ -102,7 +104,7 @@ def _pool():
 
 @contextmanager
 def _connect():
-    """A pooled connection: commits if the block succeeds; the pool rolls back otherwise."""
+    """A pooled connection: commits if the block succeeds, rolls back if it raises."""
     pool = _pool()
     try:
         conn = pool.getconn(timeout=5)
@@ -111,6 +113,10 @@ def _connect():
     try:
         yield conn
         conn.commit()
+    except BaseException:
+        with suppress(Exception):  # a dead connection can't roll back; the pool discards it anyway
+            conn.rollback()
+        raise
     finally:
         pool.putconn(conn)
 
@@ -214,6 +220,86 @@ def register(body: dict) -> tuple[dict, str]:
         token = _start_session(conn, row[0])
         conn.commit()
     return _user_json(row), token
+
+
+# Google and Apple sign-in go through Supabase Auth: the browser comes back with a Supabase
+# access token, the server asks Supabase who it belongs to, then issues its own session cookie.
+OAUTH_PROVIDERS = {"google", "apple"}
+NO_PASSWORD = "oauth"  # never matches verify_password, so these accounts can't sign in by password
+
+
+def _supabase_user(access_token: str) -> dict:
+    url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not url or not key:
+        raise AccountError(503, "Google and Apple sign-in need SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY on the server.")
+    req = urllib.request.Request(
+        f"{url}/auth/v1/user", headers={"apikey": key, "Authorization": f"Bearer {access_token}"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as res:
+            return json.loads(res.read())
+    except urllib.error.HTTPError as err:
+        if err.code in (401, 403):
+            raise AccountError(401, "That sign-in expired. Try again.") from err
+        raise AccountError(502, "Could not check the sign-in with Supabase.") from err
+    except (urllib.error.URLError, TimeoutError) as err:
+        raise AccountError(502, "Could not reach Supabase to check the sign-in.") from err
+
+
+def _oauth_name(user: dict) -> str:
+    meta = user.get("user_metadata") or {}
+    raw = meta.get("full_name") or meta.get("name") or str(user.get("email") or "").split("@")[0]
+    name = " ".join(str(raw).split())[:24]
+    return name if len(name) >= 2 else f"Player {1000 + secrets.randbelow(9000)}"
+
+
+def oauth_login(body: dict, fetch_user=_supabase_user) -> tuple[dict, str]:
+    access_token = str(body.get("accessToken") or "")
+    if not access_token or len(access_token) > 8192:
+        raise AccountError(400, "Missing sign-in token.")
+    user = fetch_user(access_token)
+    # Only identities Google or Apple vouched for; a bare Supabase email signup doesn't count.
+    if not set((user.get("app_metadata") or {}).get("providers") or []) & OAUTH_PROVIDERS:
+        raise AccountError(403, "Sign in with Google or Apple.")
+    if not user.get("email") or not user.get("email_confirmed_at"):
+        raise AccountError(403, "Your Google or Apple account didn't share a verified email.")
+    email = _clean_email(user["email"])
+    with _connect() as conn:
+        row = conn.execute(
+            f"SELECT {_USER_COLUMNS} FROM users WHERE supabase_user_id = %s", (user["id"],)
+        ).fetchone()
+        if row is None:
+            # Same verified email as a password account: link them, so one player keeps one rating.
+            row = conn.execute(
+                f"""
+                UPDATE users SET supabase_user_id = %s
+                WHERE email = %s AND supabase_user_id IS NULL
+                RETURNING {_USER_COLUMNS}
+                """,
+                (user["id"], email),
+            ).fetchone()
+        if row is None:
+            try:
+                row = conn.execute(
+                    f"""
+                    INSERT INTO users (email, password_hash, display_name, supabase_user_id)
+                    VALUES (%s, %s, %s, %s)
+                    RETURNING {_USER_COLUMNS}
+                    """,
+                    (email, NO_PASSWORD, _oauth_name(user), user["id"]),
+                ).fetchone()
+            except pg_errors.UniqueViolation as err:
+                raise AccountError(409, "That email is already linked to a different sign-in.") from err
+            import leaderboard as lb
+
+            lb.upsert_user(conn, row[0], row[2], row[3], row[4], row[5])
+        token = _start_session(conn, row[0])
+        conn.commit()
+    account = current_user(token)
+    if account is None:
+        raise AccountError(500, "Session was created but could not be loaded.")
+    return account, token
 
 
 def login(body: dict) -> tuple[dict, str]:
@@ -335,6 +421,8 @@ def handle(handler: BaseHTTPRequestHandler, action: str) -> None:
             payload = _read_json(handler)
             if action == "register":
                 account, issued = register(payload)
+            elif action == "oauth":
+                account, issued = oauth_login(payload)
             elif action == "login":
                 account, issued = login(payload)
             elif action == "profile":

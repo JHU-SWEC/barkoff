@@ -26,7 +26,7 @@ The site opens on Home. Sign in lives in the top bar and on Profile. A scored So
 
 | Route | Page | Status | What's real today | What it's waiting on |
 | --- | --- | --- | --- | --- |
-| `/login` | Login | Partly real | Create an account or sign in with email and password; continue as guest | Google and Apple sign-in |
+| `/login` | Login | **Real** | Email and password, Google and Apple (through Supabase Auth, once the providers are enabled), or continue as guest | — |
 | `/` | Home | Partly real | Mode cards, dog picker (8 dogs, saved in this browser), Mic check, Elo/record when signed in, Top dogs from `/api/leaderboard` | Saving the dog pick to the account |
 | `/solo` | Single player | **Real** | The whole recorder: record, countdown, calibration, camera check, scoring; saves scores in this browser; when signed in, also uploads the audio clip | Calibration synced to the account |
 | `/duel` | Duel | **Real** | Full-screen fighting game. Camera gate (fit the outline to continue), Elo queue with a walking search screen or practice vs a bot (easy, normal, hard), stage roulette, best of three with a 5 s bark window on the server's clock, your face on your dog, both barks scored by the server, Elo update. Signed in, ranked results are saved to your account; guests can practice (and play ranked only when the server runs without Postgres). To duel yourself, sign in to two accounts in a normal and a private window | A socket instead of polling |

@@ -1,1 +1,3 @@
 .env
+# Public, build-time settings for the frontend (no secrets in it).
+!frontend/.env
