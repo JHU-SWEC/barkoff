@@ -7,12 +7,16 @@ CREATE TABLE users (
     email text NOT NULL UNIQUE,
     password_hash text NOT NULL,
     display_name text NOT NULL,
+    -- Unique handle for finding friends (accounts.clean_username).
+    username text NOT NULL DEFAULT 'player_' || substr(md5(random()::text), 1, 10),
     elo integer NOT NULL DEFAULT 1000,
     wins integer NOT NULL DEFAULT 0,
     losses integer NOT NULL DEFAULT 0,
     -- Set for Google/Apple sign-in (Supabase Auth user id); those accounts have no usable password.
     supabase_user_id uuid UNIQUE,
     created_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT users_username_key UNIQUE (username),
+    CONSTRAINT users_username_format CHECK (username ~ '^[a-z0-9_]{3,20}$'),
     CONSTRAINT users_display_name_len CHECK (char_length(display_name) BETWEEN 2 AND 24),
     CONSTRAINT users_elo_nonnegative CHECK (elo >= 0),
     CONSTRAINT users_record_nonnegative CHECK (wins >= 0 AND losses >= 0)
@@ -117,6 +121,19 @@ CREATE TABLE rounds (
     CONSTRAINT rounds_one_per_index UNIQUE (match_id, round_index)
 );
 
+-- Friend requests and friendships. A row is a request until the addressee accepts it.
+CREATE TABLE friendships (
+    requester_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    addressee_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    status text NOT NULL DEFAULT 'pending',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (requester_id, addressee_id),
+    CONSTRAINT friendships_status CHECK (status IN ('pending', 'accepted')),
+    CONSTRAINT friendships_distinct CHECK (requester_id <> addressee_id)
+);
+
+CREATE INDEX friendships_addressee ON friendships (addressee_id);
+
 -- No policies on purpose: the server connects as the owner (bypasses RLS); on Supabase this hides
 -- every table from the anon/authenticated Data API roles. See 005_rls.sql.
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
@@ -127,3 +144,4 @@ ALTER TABLE leaderboard ENABLE ROW LEVEL SECURITY;
 ALTER TABLE calibrations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE matches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rounds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE friendships ENABLE ROW LEVEL SECURITY;

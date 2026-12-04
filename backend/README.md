@@ -17,7 +17,9 @@
 | `db/004_rounds.sql` | Migration if the DB was created before duels were saved (rounds go up to 5) |
 | `db/005_rls.sql` | Migration: row level security on every table, so Supabase's public Data API can't read them |
 | `db/006_oauth.sql` | Migration: `users.supabase_user_id` for Google/Apple sign-in |
+| `db/007_friends.sql` | Migration: unique `users.username` (backfilled) and the `friendships` table |
 | `duels.py` | Ranked duels: players, best-of-three rounds on the server clock, Elo at the end |
+| `friends.py` | Friend requests by username or email, accept, remove (`/api/friends`) |
 | `matches.py` | Saves a finished ranked duel (match, rounds, both players' Elo and record) and serves `GET /api/matches` |
 | `matchmaking.py` | The ranked queue: pairs players by Elo, widening the range the longer they wait |
 | `profanity.py` | Blocks slurs and obscene words in display names, guest names and new emails (see its docstring for how it avoids blocking names like Cassandra) |
@@ -172,6 +174,15 @@ listed at the top of `server.py`; the rules live in `duels.py`:
   leaderboard). With `DATABASE_URL` set, the ranked queue is accounts only;
   guests can still practice against bots. Without it, guests play ranked in
   memory as before (a restart resets them).
+- **Friend challenges.** Friends (see `friends.py`) can challenge each other,
+  rated or unrated. A challenge stays open 60 s; accepting starts the duel for
+  both. Unrated duels change no Elo or record and aren't saved.
+- **Face cam.** Off at the start of every duel; either player can flip it any
+  round. Faces show only while both have it on. Only the face crop is sent, as
+  WebRTC video directly between the browsers (`frontend/src/useFaceLink.ts`).
+  The server just passes the offer, answer and ICE messages
+  (`/api/duels/<id>/signal`). STUN only, no TURN relay, so on some strict
+  networks the faces can't connect and the dogs show instead.
 - **Testing two players locally** needs two sessions: sign in to two accounts,
   one in a normal window and one in a private window.
 

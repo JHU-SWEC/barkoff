@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchAccount, useAccount } from './account'
 import type { Calibration } from './calibration'
 import {
+  acceptChallenge,
+  dropChallenge,
+  getChallenges,
+  sendChallenge,
+  type Challenges,
   forfeitDuel,
   getDuel,
   startBotDuel,
@@ -22,6 +27,8 @@ import { playerId } from './player'
 // land at the same moment. A realtime socket can replace the polling without changing the page.
 
 const QUEUE_POLL_MS = 1000
+// Incoming friend challenges are checked this often while you're in the lobby.
+const CHALLENGE_POLL_MS = 2000
 const DUEL_POLL_MS = 500
 const COUNTDOWN_S = 3
 
@@ -29,6 +36,8 @@ export type DuelStage =
   | { kind: 'lobby' }
   | { kind: 'joining' }
   | { kind: 'queue'; waitedS: number; window: number; inQueue: number }
+  /** Waiting for a friend to accept your challenge. */
+  | { kind: 'challenge'; id: string; friend: string; rated: boolean; expiresAt: number }
   | { kind: 'duel'; view: DuelView }
 
 /** What the arena shows right now, worked out from the server's round times and the synced clock. */
@@ -62,6 +71,10 @@ export function useDuel() {
   const [guestId] = useState(playerId)
   const id = account?.id ?? guestId
   const [stage, setStage] = useState<DuelStage>({ kind: 'lobby' })
+  const stageRef = useRef(stage)
+  useEffect(() => {
+    stageRef.current = stage
+  }, [stage])
   const [error, setError] = useState<string | null>(null)
   const clock = useRef({ offset: 0, rttMs: Infinity })
 
@@ -96,9 +109,102 @@ export function useDuel() {
   )
 
   const cancel = useCallback(async () => {
+    const was = stageRef.current
     setStage({ kind: 'lobby' })
-    await leaveQueue(id).catch(() => {})
+    if (was.kind === 'challenge') await dropChallenge(id, was.id).catch(() => {})
+    else await leaveQueue(id).catch(() => {})
   }, [id])
+
+  // ---------- friend challenges ----------
+
+  const [incoming, setIncoming] = useState<Challenges['incoming']>([])
+
+  const challengeFriend = useCallback(
+    async (name: string, dog: string, friend: { id: string; displayName: string }, rated: boolean) => {
+      setError(null)
+      setStage({ kind: 'joining' })
+      try {
+        await registerPlayer({ id, name, dog })
+        await leaveQueue(id).catch(() => {})
+        const out = (await sendChallenge(id, friend.id, rated)).outgoing
+        if (!out) throw new Error('The challenge didn’t go through.')
+        setStage({ kind: 'challenge', id: out.id, friend: friend.displayName, rated, expiresAt: out.expires_at })
+      } catch (err) {
+        setError(message(err))
+        setStage({ kind: 'lobby' })
+      }
+    },
+    [id],
+  )
+
+  const accept = useCallback(
+    async (name: string, dog: string, challengeId: string) => {
+      setError(null)
+      setStage({ kind: 'joining' })
+      try {
+        await registerPlayer({ id, name, dog })
+        const status = await acceptChallenge(id, challengeId)
+        if (status.status !== 'matched') throw new Error('That challenge is no longer open.')
+        setStage({ kind: 'duel', view: await synced(() => getDuel(status.duel_id, id)) })
+      } catch (err) {
+        setError(message(err))
+        setStage({ kind: 'lobby' })
+      }
+    },
+    [id, synced],
+  )
+
+  const decline = useCallback(
+    async (challengeId: string) => setIncoming((await dropChallenge(id, challengeId).catch(() => null))?.incoming ?? []),
+    [id],
+  )
+
+  // In the lobby, signed in: check for friends challenging you.
+  const inLobby = stage.kind === 'lobby' && account != null
+  useEffect(() => {
+    if (!inLobby) return
+    let stopped = false
+    const tick = () =>
+      void getChallenges(id)
+        .then((c) => !stopped && setIncoming(c.incoming))
+        .catch(() => {})
+    tick()
+    const timer = setInterval(tick, CHALLENGE_POLL_MS)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+    }
+  }, [inLobby, id])
+
+  // Waiting on a friend: poll until they accept (the duel starts) or the challenge lapses.
+  const waitingOn = stage.kind === 'challenge' ? stage : null
+  useEffect(() => {
+    if (!waitingOn) return
+    let stopped = false
+    const timer = setInterval(async () => {
+      try {
+        const out = (await getChallenges(id)).outgoing
+        if (stopped) return
+        if (out?.duel_id) {
+          const view = await synced(() => getDuel(out.duel_id!, id))
+          if (!stopped) setStage({ kind: 'duel', view })
+        } else if (!out) {
+          setError(`${waitingOn.friend} didn’t accept.`)
+          setStage({ kind: 'lobby' })
+        }
+      } catch (err) {
+        if (!stopped) setError(message(err))
+      }
+    }, QUEUE_POLL_MS)
+    // Leaving the page withdraws the challenge.
+    const leave = () => void dropChallenge(id, waitingOn.id).catch(() => {})
+    window.addEventListener('pagehide', leave)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+      window.removeEventListener('pagehide', leave)
+    }
+  }, [waitingOn, id, synced])
 
   const playBot = useCallback(
     async (name: string, dog: string, level: BotLevel) => {
@@ -169,10 +275,6 @@ export function useDuel() {
       window.removeEventListener('pagehide', leave)
     }
   }, [queued, id])
-  const stageRef = useRef(stage)
-  useEffect(() => {
-    stageRef.current = stage
-  }, [stage])
   useEffect(() => () => void (stageRef.current.kind === 'queue' && leaveQueue(id).catch(() => {})), [id])
 
   // Leaving mid-duel (Leave, another page, closing the tab) gives the duel up, so the opponent
@@ -220,5 +322,19 @@ export function useDuel() {
     if (rankedOver && signedIn) void fetchAccount().then((next) => next && setAccount(next))
   }, [rankedOver, signedIn, setAccount])
 
-  return { playerId: id, stage, error, serverNow, findMatch, playBot, cancel, submit, backToLobby }
+  return {
+    playerId: id,
+    stage,
+    error,
+    serverNow,
+    findMatch,
+    playBot,
+    cancel,
+    submit,
+    backToLobby,
+    incoming,
+    challengeFriend,
+    accept,
+    decline,
+  }
 }

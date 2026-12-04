@@ -260,3 +260,65 @@ def test_bot_needs_a_known_level(bot_match):
     arena.register("b", "Bob", "pug")
     with pytest.raises(DuelError, match="level"):
         arena.start_bot_duel("b", "impossible", now=1)
+
+
+@pytest.fixture
+def friends_arena():
+    arena = Arena(rng=random.Random(4))
+    arena.register("a", "Alice", "shiba")
+    arena.register("b", "Bob", "pug")
+    return arena
+
+
+def test_unrated_challenge_starts_an_unranked_duel(friends_arena):
+    arena = friends_arena
+    arena.challenge("a", "b", rated=False, now=0)
+    incoming = arena.challenges_for("b", now=1)["incoming"]
+    assert [(c["from"]["name"], c["rated"]) for c in incoming] == [("Alice", False)]
+    duel_id = arena.accept_challenge(incoming[0]["id"], "b", now=2)["duel_id"]
+    # The challenger learns the duel id on their next poll, then the challenge is gone.
+    assert arena.challenges_for("a", now=3)["outgoing"]["duel_id"] == duel_id
+    assert arena.challenges_for("a", now=4)["outgoing"] is None
+    view = arena.duel_view(duel_id, "a", now=5)
+    assert view["ranked"] is False and view["bot"] is False
+    assert arena.duel_view(duel_id, "b", now=10_000)["result"]["elo_change"] == 0
+    assert arena.players["a"].wins + arena.players["a"].losses == 0
+
+
+def test_rated_challenge_moves_elo(friends_arena):
+    arena = friends_arena
+    arena.challenge("a", "b", rated=True, now=0)
+    cid = arena.challenges_for("b", now=0)["incoming"][0]["id"]
+    duel_id = arena.accept_challenge(cid, "b", now=0)["duel_id"]
+    assert arena.duel_view(duel_id, "a", now=0)["ranked"] is True
+    arena.forfeit("a", now=1)
+    assert arena.duel_view(duel_id, "b", now=1)["result"]["elo_change"] == 16
+
+
+def test_challenges_expire_and_can_be_declined(friends_arena):
+    arena = friends_arena
+    arena.challenge("a", "b", rated=True, now=0)
+    assert arena.challenges_for("b", now=61)["incoming"] == []
+    arena.challenge("a", "b", rated=True, now=100)
+    cid = arena.challenges_for("b", now=100)["incoming"][0]["id"]
+    arena.cancel_challenge(cid, "b")
+    with pytest.raises(DuelError):
+        arena.accept_challenge(cid, "b", now=101)
+    with pytest.raises(DuelError):
+        arena.challenge("a", "a", rated=True, now=102)
+
+
+def test_face_switch_and_signals_reach_only_the_opponent(match):
+    arena, duel_id = match
+    arena.set_face(duel_id, "a", True)
+    assert arena.duel_view(duel_id, "b", now=0)["face"] == {"you": False, "opponent": True}
+    arena.send_signal(duel_id, "a", "offer", {"sdp": "x"})
+    arena.send_signal(duel_id, "a", "ice", {"candidate": "y"})
+    assert arena.signals_for(duel_id, "a", after=0) == []
+    got = arena.signals_for(duel_id, "b", after=0)
+    assert [(s["seq"], s["kind"]) for s in got] == [(1, "offer"), (2, "ice")]
+    assert arena.signals_for(duel_id, "b", after=1)[0]["kind"] == "ice"
+    with pytest.raises(DuelError):
+        arena.send_signal(duel_id, "a", "nonsense", {})
+    with pytest.raises(DuelError):
+        arena.set_face(duel_id, "c", True)  # not in this duel

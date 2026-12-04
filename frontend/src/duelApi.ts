@@ -44,8 +44,12 @@ export interface DuelView {
   phase: 'intro' | 'countdown' | 'bark' | 'scoring' | 'result' | 'over'
   you: DuelPlayer
   opponent: DuelPlayer
-  /** False for practice duels against a bot: no Elo change. */
+  /** False for practice duels against a bot and unrated friend challenges: no Elo change. */
   ranked: boolean
+  /** A practice duel against a bot. */
+  bot: boolean
+  /** Who has their face cam switched on. */
+  face: { you: boolean; opponent: boolean }
   /** The map, picked by the server (maps.ts). */
   stage: string
   /** When the intro (stage roulette, then VS) began. */
@@ -124,6 +128,50 @@ export interface MatchSummary {
 /** The signed-in player's recent ranked duels. */
 export const fetchMatches = (limit = 10) =>
   call<{ matches: MatchSummary[] }>('GET', `/api/matches?limit=${limit}`).then((r) => r.matches)
+
+// ---------- friend challenges (signed in) ----------
+
+export interface Challenges {
+  incoming: { id: string; from: DuelPlayer; rated: boolean }[]
+  outgoing: { id: string; to: string; rated: boolean; duel_id: string | null; expires_at: number } | null
+}
+
+export const getChallenges = (playerId: string) => call<Challenges>('GET', `/api/challenges?${q(playerId)}`)
+
+export const sendChallenge = (playerId: string, friendId: string, rated: boolean) =>
+  call<Challenges>('POST', `/api/challenges?${q(playerId)}`, {
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ friend_id: friendId, rated }),
+  })
+
+export const acceptChallenge = (playerId: string, id: string) =>
+  call<QueueStatus>('POST', `/api/challenges/${encodeURIComponent(id)}/accept?${q(playerId)}`)
+
+/** Withdraw your challenge or decline one; keepalive so leaving the page still withdraws it. */
+export const dropChallenge = (playerId: string, id: string) =>
+  call<Challenges>('DELETE', `/api/challenges/${encodeURIComponent(id)}?${q(playerId)}`, { keepalive: true })
+
+// ---------- face cam (WebRTC between the two browsers; the server only passes messages) ----------
+
+export const setFace = (duelId: string, playerId: string, on: boolean) =>
+  call<{ ok: true }>('POST', `/api/duels/${encodeURIComponent(duelId)}/face?${q(playerId)}&on=${on ? 1 : 0}`)
+
+export interface Signal {
+  seq: number
+  kind: 'offer' | 'answer' | 'ice'
+  data: unknown
+}
+
+export const sendSignal = (duelId: string, playerId: string, kind: Signal['kind'], data: unknown) =>
+  call<{ ok: true }>('POST', `/api/duels/${encodeURIComponent(duelId)}/signal?${q(playerId)}`, {
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind, data }),
+  })
+
+export const getSignals = (duelId: string, playerId: string, after: number) =>
+  call<{ signals: Signal[] }>('GET', `/api/duels/${encodeURIComponent(duelId)}/signal?${q(playerId)}&after=${after}`).then(
+    (r) => r.signals,
+  )
 
 export type BotLevel = 'easy' | 'normal' | 'hard'
 

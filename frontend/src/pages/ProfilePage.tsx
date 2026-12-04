@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
-import { logoutAccount, saveDisplayName, useAccount } from '../account'
+import { logoutAccount, saveProfile, useAccount } from '../account'
+import { acceptFriend, addFriend, listFriends, removeFriend, type FriendList } from '../friends'
 import { listClips, type Clip } from '../clips'
 import { DogSprite } from '../components/DogSprite'
 import { CalibrationSummary } from '../components/CalibrationSummary'
@@ -69,6 +70,7 @@ function SignedInProfile({
   onSignedOut: () => void
 }) {
   const [name, setName] = useState(account.displayName)
+  const [handle, setHandle] = useState(account.username)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [clips, setClips] = useState<Clip[] | null>(null)
@@ -106,7 +108,7 @@ function SignedInProfile({
     setBusy(true)
     setError(null)
     try {
-      onAccount(await saveDisplayName(name))
+      onAccount(await saveProfile({ displayName: name, username: handle }))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save.')
     } finally {
@@ -132,7 +134,9 @@ function SignedInProfile({
         <div className="profile-main">
           <section className="card" aria-label="Player">
             <PlayerId name={account.displayName} />
-            <p className="quiet profile-email">{account.email}</p>
+            <p className="quiet profile-email">
+              @{account.username} · {account.email}
+            </p>
             <RecordFigures
               elo={String(account.elo)}
               record={`${account.wins}–${account.losses}`}
@@ -144,14 +148,25 @@ function SignedInProfile({
                 <span>Display name</span>
                 <input value={name} onChange={(event) => setName(event.target.value)} maxLength={24} required />
               </label>
+              <label className="field">
+                <span>Username</span>
+                <input
+                  value={handle}
+                  onChange={(event) => setHandle(event.target.value.toLowerCase())}
+                  pattern="@?[a-z0-9_]{3,20}"
+                  title="3 to 20 letters, numbers or _"
+                  maxLength={21}
+                  required
+                />
+              </label>
               {error && (
                 <p className="form-error" role="alert">
                   {error}
                 </p>
               )}
               <div className="card-actions">
-                <button className="button button-primary" type="submit" disabled={busy || name.trim() === account.displayName}>
-                  Save name
+                <button className="button button-primary" type="submit" disabled={busy || (name.trim() === account.displayName && handle === account.username)}>
+                  Save
                 </button>
                 <button className="button button-secondary" type="button" onClick={signOut}>
                   Sign out
@@ -186,11 +201,113 @@ function SignedInProfile({
               </ul>
             )}
           </section>
+          <Friends />
           <RecentDuels accountId={account.id} />
         </div>
         <CalibrationSummary />
       </div>
     </>
+  )
+}
+
+function Friends() {
+  const [list, setList] = useState<FriendList | null>(null)
+  const [query, setQuery] = useState('')
+  const [note, setNote] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    listFriends()
+      .then(setList)
+      .catch((err) => setNote(err instanceof Error ? err.message : 'Could not load friends.'))
+  }, [])
+
+  // Every action reports back in the note line; list-changing ones also refresh the list.
+  async function run(action: () => Promise<FriendList | string>) {
+    setBusy(true)
+    setNote(null)
+    try {
+      const out = await action()
+      if (typeof out === 'string') {
+        setNote(out)
+        setList(await listFriends())
+      } else setList(out)
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'Something went wrong.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="friends-heading">
+      <h2 id="friends-heading">Friends</h2>
+      <form
+        className="profile-edit"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void run(() => addFriend(query)).then(() => setQuery(''))
+        }}
+      >
+        <label className="field">
+          <span>Add by @username or email</span>
+          <input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={254} required />
+        </label>
+        <div className="card-actions">
+          <button className="button button-primary" type="submit" disabled={busy || !query.trim()}>
+            Send request
+          </button>
+        </div>
+      </form>
+      {note && (
+        <p className="quiet" role="status">
+          {note}
+        </p>
+      )}
+      {list && list.incoming.length > 0 && (
+        <>
+          <h3>Requests</h3>
+          <ul className="rows">
+            {list.incoming.map((p) => (
+              <li className="row" key={p.id}>
+                <span>
+                  {p.displayName} <span className="quiet">@{p.username}</span>
+                </span>
+                <span className="card-actions">
+                  <button className="button button-primary" disabled={busy} onClick={() => void run(() => acceptFriend(p.id))}>
+                    Accept
+                  </button>
+                  <button className="button button-secondary" disabled={busy} onClick={() => void run(() => removeFriend(p.id))}>
+                    Decline
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {list == null ? (
+        !note && <p className="quiet">Loading friends…</p>
+      ) : list.friends.length === 0 ? (
+        <p className="quiet">No friends yet. Add one, then challenge them from Duel.</p>
+      ) : (
+        <ul className="rows">
+          {list.friends.map((p) => (
+            <li className="row" key={p.id}>
+              <span>
+                {p.displayName} <span className="quiet">@{p.username}</span>
+              </span>
+              <span className="card-actions">
+                <span className="num">{p.elo} Elo</span>
+                <button className="button button-secondary" disabled={busy} onClick={() => void run(() => removeFriend(p.id))}>
+                  Remove
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 

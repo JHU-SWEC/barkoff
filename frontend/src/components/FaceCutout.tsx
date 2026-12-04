@@ -19,23 +19,45 @@ const SOLID = 0.68
 // The fade is an upright oval, like a face, so less of the room shows at the sides.
 const OVAL = 0.82
 
+/** Draws the face crop from the camera into a PIXELS square, mirrored like a selfie. False when no face is in view. */
+export function drawFaceCrop(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, f: FaceBox | null): boolean {
+  if (!f || video.readyState < 2) return false
+  const crop = f.size * CROP
+  ctx.save()
+  ctx.translate(PIXELS, 0)
+  ctx.scale(-1, 1)
+  ctx.drawImage(video, f.cx - crop / 2, f.cy - f.size * LIFT - crop / 2, crop, crop, 0, 0, PIXELS, PIXELS)
+  ctx.restore()
+  return true
+}
+
+export const FACE_PIXELS = PIXELS
+
+/**
+ * Your face from your camera (video + faceRef), or the opponent's from their face cam (remote: a
+ * video that is already the square crop). flip mirrors the whole thing for the dog on the right.
+ */
 export function FaceCutout({
   dog,
   barking = false,
-  video,
+  video = null,
   faceRef,
+  remote = null,
+  flip = false,
 }: {
   dog: Dog
   barking?: boolean
-  video: HTMLVideoElement | null
-  faceRef: RefObject<FaceBox | null>
+  video?: HTMLVideoElement | null
+  faceRef?: RefObject<FaceBox | null>
+  remote?: HTMLVideoElement | null
+  flip?: boolean
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
-    if (!canvas || !ctx || !video) return
+    if (!canvas || !ctx || !(video || remote)) return
     const fade = ctx.createRadialGradient(0, 0, (PIXELS / 2) * SOLID, 0, 0, PIXELS / 2)
     fade.addColorStop(0, 'rgba(0,0,0,1)')
     fade.addColorStop(1, 'rgba(0,0,0,0)')
@@ -44,14 +66,10 @@ export function FaceCutout({
       raf = requestAnimationFrame(draw)
       ctx.globalCompositeOperation = 'source-over'
       ctx.clearRect(0, 0, PIXELS, PIXELS)
-      const f = faceRef.current
-      if (!f || video.readyState < 2) return
-      const crop = f.size * CROP
-      ctx.save()
-      ctx.translate(PIXELS, 0)
-      ctx.scale(-1, 1)
-      ctx.drawImage(video, f.cx - crop / 2, f.cy - f.size * LIFT - crop / 2, crop, crop, 0, 0, PIXELS, PIXELS)
-      ctx.restore()
+      if (remote) {
+        if (remote.readyState < 2) return
+        ctx.drawImage(remote, 0, 0, PIXELS, PIXELS)
+      } else if (!video || !drawFaceCrop(ctx, video, faceRef?.current ?? null)) return
       // Keep only what's under the soft-edged oval.
       ctx.save()
       ctx.globalCompositeOperation = 'destination-in'
@@ -63,12 +81,12 @@ export function FaceCutout({
     }
     raf = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(raf)
-  }, [video, faceRef])
+  }, [video, faceRef, remote])
 
   const [hx, hy, hr] = dog.head
   const place = { '--hx': hx / 64, '--hy': hy / 64, '--hr': hr / 64 } as CSSProperties
   return (
-    <span className="dog-face" style={place} aria-hidden="true">
+    <span className={flip ? 'dog-face dog-face-flip' : 'dog-face'} style={place} aria-hidden="true">
       <canvas ref={canvasRef} className="dog-face-video" width={PIXELS} height={PIXELS} />
       <img className="dog-face-over" src={faceUrl(dog, barking)} alt="" draggable={false} />
     </span>

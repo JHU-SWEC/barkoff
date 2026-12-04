@@ -12,6 +12,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
+  const [username, setUsername] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -38,7 +39,7 @@ export default function LoginPage() {
     setError(null)
     try {
       const account = creating
-        ? await registerAccount(email, password, displayName)
+        ? await registerAccount(email, password, displayName, username)
         : await loginAccount(email, password)
       setAccount(account)
       navigate('/')
@@ -83,6 +84,20 @@ export default function LoginPage() {
                   onChange={(event) => setDisplayName(event.target.value)}
                   autoComplete="nickname"
                   maxLength={24}
+                  required
+                />
+              </label>
+            )}
+            {creating && (
+              <label className="field">
+                <span>Username (friends add you by this)</span>
+                <input
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value.toLowerCase())}
+                  autoComplete="username"
+                  pattern="@?[a-z0-9_]{3,20}"
+                  title="3 to 20 letters, numbers or _"
+                  maxLength={21}
                   required
                 />
               </label>

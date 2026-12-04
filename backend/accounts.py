@@ -124,10 +124,11 @@ def _connect():
 
 
 def _user_json(row: tuple) -> dict:
-    user_id, email, display_name, elo, wins, losses = row
+    user_id, email, display_name, elo, wins, losses, username = row
     return {
         "id": str(user_id),
         "email": email,
+        "username": username,
         "displayName": display_name,
         "elo": elo,
         "wins": wins,
@@ -136,7 +137,8 @@ def _user_json(row: tuple) -> dict:
     }
 
 
-_USER_COLUMNS = "id, email, display_name, elo, wins, losses"
+# Order matters: other modules read row[0] (id), row[2] (name) and row[3:6] (elo, wins, losses).
+_USER_COLUMNS = "id, email, display_name, elo, wins, losses, username"
 
 
 def _clean_email(value: object) -> str:
@@ -162,6 +164,38 @@ def _clean_name(value: object) -> str:
     if is_profane(name):
         raise AccountError(400, "That name isn't allowed. Pick another.")
     return name
+
+
+USERNAME_RE = re.compile(r"^[a-z0-9_]{3,20}$")
+
+
+def clean_username(value: object) -> str:
+    """Unique handle for finding friends: 3-20 of a-z, 0-9 and _. A leading @ is ignored."""
+    username = str(value or "").strip().removeprefix("@").lower()
+    if not USERNAME_RE.fullmatch(username):
+        raise AccountError(400, "Usernames are 3 to 20 letters, numbers or _.")
+    if is_profane(username):
+        raise AccountError(400, "That username isn't allowed. Pick another.")
+    return username
+
+
+def _taken(err: Exception) -> AccountError:
+    """Turn a unique violation into the message for whichever field clashed."""
+    if getattr(getattr(err, "diag", None), "constraint_name", "") == "users_username_key":
+        return AccountError(409, "That username is taken.")
+    return AccountError(409, "An account with that email already exists.")
+
+
+def _free_username(conn, base: str) -> str:
+    """A free username made from a name or email: its letters and digits, then a number."""
+    stem = re.sub(r"[^a-z0-9_]", "", base.lower())[:15]
+    if len(stem) < 3 or is_profane(stem):
+        stem = "player"
+    for _ in range(20):
+        candidate = f"{stem}_{secrets.randbelow(10000):04d}"
+        if conn.execute("SELECT 1 FROM users WHERE username = %s", (candidate,)).fetchone() is None:
+            return candidate
+    return f"player_{secrets.token_hex(6)}"
 
 
 def _clean_new_email(value: object) -> str:
@@ -214,18 +248,19 @@ def register(body: dict) -> tuple[dict, str]:
     email = _clean_new_email(body.get("email"))
     password = _clean_password(body.get("password"))
     display_name = _clean_name(body.get("displayName"))
+    username = clean_username(body.get("username"))
     with _connect() as conn:
         try:
             row = conn.execute(
                 f"""
-                INSERT INTO users (email, password_hash, display_name)
-                VALUES (%s, %s, %s)
+                INSERT INTO users (email, password_hash, display_name, username)
+                VALUES (%s, %s, %s, %s)
                 RETURNING {_USER_COLUMNS}
                 """,
-                (email, hash_password(password), display_name),
+                (email, hash_password(password), display_name, username),
             ).fetchone()
         except pg_errors.UniqueViolation as err:
-            raise AccountError(409, "An account with that email already exists.") from err
+            raise _taken(err) from err
         import leaderboard as lb
 
         lb.upsert_user(conn, row[0], row[2], row[3], row[4], row[5])
@@ -297,11 +332,11 @@ def oauth_login(body: dict, fetch_user=_supabase_user) -> tuple[dict, str]:
             try:
                 row = conn.execute(
                     f"""
-                    INSERT INTO users (email, password_hash, display_name, supabase_user_id)
-                    VALUES (%s, %s, %s, %s)
+                    INSERT INTO users (email, password_hash, display_name, supabase_user_id, username)
+                    VALUES (%s, %s, %s, %s, %s)
                     RETURNING {_USER_COLUMNS}
                     """,
-                    (email, NO_PASSWORD, _oauth_name(user), user["id"]),
+                    (email, NO_PASSWORD, name := _oauth_name(user), user["id"], _free_username(conn, name)),
                 ).fetchone()
             except pg_errors.UniqueViolation as err:
                 raise AccountError(409, "That email is already linked to a different sign-in.") from err
@@ -368,7 +403,7 @@ def current_user(token: str | None) -> dict | None:
         row = conn.execute(
             """
             SELECT users.id, users.email, users.display_name, users.elo, users.wins, users.losses,
-                   solo_bests.score
+                   users.username, solo_bests.score
             FROM sessions
             JOIN users ON users.id = sessions.user_id
             LEFT JOIN solo_bests ON solo_bests.user_id = users.id
@@ -394,19 +429,26 @@ def logout(token: str | None) -> None:
 def update_profile(token: str | None, body: dict) -> dict:
     if not token:
         raise AccountError(401, "Sign in first.")
-    display_name = _clean_name(body.get("displayName"))
+    # Either field may be sent; the one left out keeps its value.
+    display_name = _clean_name(body["displayName"]) if "displayName" in body else None
+    username = clean_username(body["username"]) if "username" in body else None
+    if display_name is None and username is None:
+        raise AccountError(400, "Send a displayName or a username.")
     with _connect() as conn:
-        row = conn.execute(
-            f"""
-            UPDATE users SET display_name = %s
-            WHERE id = (
-                SELECT user_id FROM sessions
-                WHERE token_hash = %s AND expires_at > now()
-            )
-            RETURNING {_USER_COLUMNS}
-            """,
-            (display_name, _token_hash(token)),
-        ).fetchone()
+        try:
+            row = conn.execute(
+                f"""
+                UPDATE users SET display_name = COALESCE(%s, display_name), username = COALESCE(%s, username)
+                WHERE id = (
+                    SELECT user_id FROM sessions
+                    WHERE token_hash = %s AND expires_at > now()
+                )
+                RETURNING {_USER_COLUMNS}
+                """,
+                (display_name, username, _token_hash(token)),
+            ).fetchone()
+        except pg_errors.UniqueViolation as err:
+            raise _taken(err) from err
         if row is None:
             raise AccountError(401, "Sign in first.")
         import leaderboard as lb
