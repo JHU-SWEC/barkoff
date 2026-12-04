@@ -1,0 +1,22 @@
+# Render Blueprint for the API server. The frontend deploys to Vercel (frontend/vercel.json).
+# Secrets are set in the Render dashboard (sync: false), never committed.
+services:
+  - type: web
+    name: barkoff-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    numInstances: 1 # duels and the queue are in memory
+    buildFilter:
+      paths:
+        - backend/**
+    envVars:
+      - key: DATABASE_URL # Supabase *Session pooler* string (Render has no IPv6, so not db.<ref>.supabase.co)
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: CLIP_STORAGE
+        value: supabase

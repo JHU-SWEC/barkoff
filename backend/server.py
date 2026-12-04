@@ -76,8 +76,9 @@ import score as scorer
 from duels import Arena, DuelError, bark_from_score
 from loudness import Calibration
 
-HOST = "localhost"
-PORT = 8000
+# A container sets HOST=0.0.0.0 and the platform's PORT.
+HOST = os.environ.get("HOST", "localhost")
+PORT = int(os.environ.get("PORT", "8000"))
 
 # 60 s of 48 kHz float32 is ~11.5 MB; anything bigger is not a bark take.
 MAX_BODY_BYTES = 12 * 1024 * 1024
@@ -343,6 +344,7 @@ def main() -> None:
     # Load the model before the first request so scoring a take is quick.
     likeness.dog_class_indices()
     likeness.frame_length()
+    likeness.reference_embeddings()
     print(f"Scoring and duel server on http://{HOST}:{PORT}")
     HTTPServer((HOST, PORT), Handler).serve_forever()
 
