@@ -76,6 +76,7 @@ import matches
 import score as scorer
 from duels import Arena, DuelError, bark_from_score
 from loudness import Calibration
+from profanity import is_profane
 
 # A container sets HOST=0.0.0.0 and the platform's PORT.
 HOST = os.environ.get("HOST", "localhost")
@@ -339,6 +340,8 @@ def player_name(value: object) -> str:
     name = " ".join(str(value or "").split())[:MAX_NAME]
     if not name:
         raise BadRequest("Pick a name")
+    if is_profane(name):
+        raise BadRequest("That name isn't allowed. Pick another.")
     return name
 
 
