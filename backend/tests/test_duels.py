@@ -181,11 +181,20 @@ def test_queueing_again_forfeits_the_unfinished_duel(match):
     assert arena.players["a"].losses == 1
 
 
-def test_leaderboard_orders_by_elo(match):
-    arena, duel_id = match
+def test_ranked_finish_hook_runs_once_after_elo_moves():
+    saved = []
+    arena = Arena(rng=random.Random(1), on_ranked_finish=lambda duel, a: saved.append(dict(duel.elo_after)))
+    for pid, name in (("a", "Alice"), ("b", "Bob")):
+        arena.register(pid, name, "shiba")
+        arena.join_queue(pid, now=0)
+    duel_id = arena.queue_status("a", now=0)["duel_id"]
     play_round(arena, duel_id, 0.2, 0.9)
     play_round(arena, duel_id, 0.2, 0.9)
-    assert [p["name"] for p in arena.leaderboard()] == ["Bob", "Alice"]
+    arena.duel_view(duel_id, "a", now=10_000)
+    assert saved == [{"a": 1184, "b": 1216}]
+    arena.start_bot_duel("a", "easy", now=10_001)
+    arena.forfeit("a", now=10_002)
+    assert len(saved) == 1  # practice duels are never saved
 
 
 @pytest.fixture
@@ -209,13 +218,12 @@ def test_bot_barks_on_its_own_and_the_round_resolves(bot_match):
     assert 0 < view["rounds"][0]["opponent"]["score"] <= 1
 
 
-def test_bot_duels_are_unranked_and_off_the_leaderboard(bot_match):
+def test_bot_duels_are_unranked(bot_match):
     arena, duel_id = bot_match
     view = arena.duel_view(duel_id, "a", now=10_000)
     assert view["phase"] == "over"
     assert view["result"]["elo_change"] == 0
     assert arena.players["a"].elo == 1200 and arena.players["a"].wins == 0 and arena.players["a"].losses == 0
-    assert [p["name"] for p in arena.leaderboard()] == ["Alice"]
     # Free to play again afterwards.
     assert arena.start_bot_duel("a", "easy", now=10_001)["status"] == "matched"
 

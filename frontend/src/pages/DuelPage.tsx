@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { useAccount } from '../account'
 import { SoundToggle } from '../components/AppShell'
 import { Backdrop, Skyline } from '../components/Backdrop'
 import { DogSprite, WalkingDog } from '../components/DogSprite'
@@ -292,6 +293,9 @@ export default function DuelPage() {
   const navigate = useNavigate()
   const myDog = useDog()
   const [name, setName] = useState(loadName)
+  // Signed in, you fight under your account name; the server uses it either way.
+  const { account } = useAccount()
+  const fighter = account?.displayName ?? name
   const [mode, setMode] = useState<Mode>({ kind: 'ranked' })
   const duel = useDuel()
   const { stage, serverNow, submit } = duel
@@ -507,9 +511,9 @@ export default function DuelPage() {
   const gateOpen = !view && !searching && !positioned
 
   const start = async (next: Mode) => {
-    const trimmed = name.trim()
+    const trimmed = fighter.trim()
     if (!trimmed) return
-    saveName(trimmed)
+    if (!account) saveName(trimmed)
     setMode(next)
     // Ask for the mic now so the first cue doesn't wait on a permission prompt.
     try {
@@ -682,7 +686,7 @@ export default function DuelPage() {
       <header className="hud">
         <HealthBar
           side="you"
-          name={view?.you.name ?? (name.trim() || 'You')}
+          name={view?.you.name ?? (fighter.trim() || 'You')}
           sub={view?.ranked ? `Elo ${view.you.elo}` : youDog.breed}
           dog={youDog}
           hp={hp.you}
@@ -824,14 +828,15 @@ export default function DuelPage() {
             <label className="menu-field">
               <span>Fighter name</span>
               <input
-                value={name}
+                value={fighter}
+                readOnly={account != null}
                 maxLength={MAX_NAME}
                 onChange={(e) => setName(e.target.value)}
                 autoComplete="nickname"
                 required
               />
             </label>
-            <button className="menu-big" disabled={!cameraOn || !name.trim()}>
+            <button className="menu-big" disabled={!cameraOn || !fighter.trim()}>
               <span className="menu-big-title">Ranked 1v1</span>
               <span className="menu-big-sub">Matched by Elo. Rating on the line.</span>
             </button>
@@ -842,7 +847,7 @@ export default function DuelPage() {
                   type="button"
                   key={level}
                   className={`menu-bot menu-bot-${level}`}
-                  disabled={!cameraOn || !name.trim()}
+                  disabled={!cameraOn || !fighter.trim()}
                   onClick={() => void start({ kind: 'bot', level })}
                 >
                   <span className="menu-bot-title">{label}</span>
@@ -853,6 +858,12 @@ export default function DuelPage() {
             <p className="menu-note">
               {`Fighting as ${myDog.name}. `}
               <Link to="/#your-dog">Change dog</Link>
+              {!account && (
+                <>
+                  {' · '}
+                  <Link to="/login">Sign in</Link> to save your Elo
+                </>
+              )}
             </p>
           </form>
         </div>

@@ -14,7 +14,9 @@
 | `db/schema.sql` | Users, sessions, clips, leaderboard, and the tables duels will fill in |
 | `db/002_clips.sql` | Migration if the DB was created before the clips table |
 | `db/003_leaderboard.sql` | Migration if the DB was created before the leaderboard table |
-| `duels.py` | Ranked duels: guest players, best-of-three rounds on the server clock, Elo at the end |
+| `db/004_rounds.sql` | Migration if the DB was created before duels were saved (rounds go up to 5) |
+| `duels.py` | Ranked duels: players, best-of-three rounds on the server clock, Elo at the end |
+| `matches.py` | Saves a finished ranked duel (match, rounds, both players' Elo and record) and serves `GET /api/matches` |
 | `matchmaking.py` | The ranked queue: pairs players by Elo, widening the range the longer they wait |
 | `elo.py` | Elo expectation and update (K = 32, start 1200) |
 | `benchmark/` | Labelled clips and the likeness report |
@@ -98,8 +100,15 @@ listed at the top of `server.py`; the rules live in `duels.py`:
   rounds against a bot that barks a score around its level. Unranked: no Elo,
   no record, and bots stay off the leaderboard.
 
-Players and duels are in memory, so a restart resets ratings. Profiles will
-own the player record.
+- **Accounts.** Signed in, you duel as your account: `/api/players` loads your
+  Elo and record from Postgres, and every duel call checks that the session
+  cookie matches the player id. When a ranked duel ends, `matches.py` writes the
+  match, its rounds and both players' new Elo, wins and losses (users and
+  leaderboard). With `DATABASE_URL` set, the ranked queue is accounts only;
+  guests can still practice against bots. Without it, guests play ranked in
+  memory as before (a restart resets them).
+- **Testing two players locally** needs two sessions: sign in to two accounts,
+  one in a normal window and one in a private window.
 
 ## Tests
 

@@ -1,6 +1,6 @@
 -- Bark Off accounts and clips. Apply on an empty database (Docker does this on first start).
--- The API writes users, sessions, and clips. Match tables are the shape of data
--- duels will collect; nothing inserts into them yet.
+-- The API writes users, sessions, and clips; matches and rounds are written when a
+-- ranked duel between two accounts ends (matches.py).
 
 CREATE TABLE users (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -110,6 +110,7 @@ CREATE TABLE rounds (
     score_b real,
     loudness_b real,
     likeness_b real,
-    CONSTRAINT rounds_index CHECK (round_index BETWEEN 1 AND 3),
+    -- Tied rounds are replayed, up to duels.MAX_ROUNDS.
+    CONSTRAINT rounds_index CHECK (round_index BETWEEN 1 AND 5),
     CONSTRAINT rounds_one_per_index UNIQUE (match_id, round_index)
 );

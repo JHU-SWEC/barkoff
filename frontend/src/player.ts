@@ -1,5 +1,5 @@
-// Guest identity for duels until accounts exist. The id lives in sessionStorage, so each tab is
-// its own player: open two tabs to duel yourself. The name is shared across tabs.
+// Guest identity for duels when not signed in (signed in, useDuel uses the account id). The id lives
+// in sessionStorage, so each tab is its own guest. The name is shared across tabs.
 
 const ID_KEY = 'barkoff.player'
 const NAME_KEY = 'barkoff.name'

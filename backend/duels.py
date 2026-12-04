@@ -8,6 +8,7 @@ Public interface (all times are server seconds, passed in so tests control the c
     arena.duel_view(duel_id, player_id, now) -> what that player's screen shows
     arena.submit(duel_id, player_id, round_index, bark, now) -> duel_view
     arena.forfeit(player_id, now)   leave an unfinished duel: the opponent wins it
+    Arena(on_ranked_finish=fn)      fn(duel, arena) runs once per ranked duel, after Elo moves
 
 A round, from the server's clock:
     starts_at            3-2-1 countdown begins on both screens
@@ -23,8 +24,9 @@ Practice duels against a bot (arena.start_bot_duel) run the same rounds but
 are unranked: no Elo change, no win/loss record, and bots never appear on the
 leaderboard. The bot "barks" a score drawn around its level each round.
 
-In memory only, so a server restart forgets players and ratings. Profiles
-(accounts) will own Player; this module then only needs their id and Elo.
+Players and duels live in memory. For signed-in players the server loads Elo
+and record from their account at register, and on_ranked_finish saves the
+result back (matches.py), so ratings survive a restart; guests' do not.
 """
 
 import random
@@ -151,7 +153,8 @@ class DuelError(Exception):
 
 
 class Arena:
-    def __init__(self, rng: random.Random | None = None) -> None:
+    def __init__(self, rng: random.Random | None = None, on_ranked_finish=None) -> None:
+        self.on_ranked_finish = on_ranked_finish
         self.players: dict[str, Player] = {}
         self.queue = Matchmaker()
         self.duels: dict[str, Duel] = {}
@@ -225,10 +228,6 @@ class Arena:
             return
         duel.forfeited_by = player_id
         self._finish(duel, duel.other(player_id), now)
-
-    def leaderboard(self, limit: int = 50) -> list[dict]:
-        ranked = sorted(self.players.values(), key=lambda p: (-p.elo, -p.wins, p.name))
-        return [p.public() for p in ranked[:limit]]
 
     # ---------- duels ----------
 
@@ -412,6 +411,8 @@ class Arena:
             w, l = (pa, pb) if winner == a else (pb, pa)
             w.wins += 1
             l.losses += 1
+        if self.on_ranked_finish:
+            self.on_ranked_finish(duel, self)
 
 
 def bark_from_score(result: dict, position: str) -> Bark:
