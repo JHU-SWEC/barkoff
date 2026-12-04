@@ -98,8 +98,24 @@ export DATABASE_URL=postgresql://barkoff:barkoff@localhost:5432/barkoff
 python server.py
 ```
 
-`POST /api/register`, `POST /api/login` and `PATCH /api/me` write `users`. The session cookie is HttpOnly. `GET /api/leaderboard` reads the `leaderboard` table (one row per account; synced on register, name change, and solo bests). Signed-in solo scores also `POST /api/clips`: metadata goes in Postgres (`clips`), audio bytes go through a replaceable storage layer (`backend/storage.py`, local disk under `backend/data/clips/` by default; set `CLIP_STORAGE=s3` later). Clips expire after 30 days. `calibrations`, `matches` and `rounds` are in the schema for later. The schema is applied the first time the Docker volume is created; if the DB already existed, run `002_clips.sql` and `003_leaderboard.sql`.
+`POST /api/register`, `POST /api/login` and `PATCH /api/me` write `users`. The session cookie is HttpOnly. `GET /api/leaderboard` reads the `leaderboard` table (one row per account; synced on register, name change, and solo bests). Signed-in solo scores also `POST /api/clips`: metadata goes in Postgres (`clips`), audio bytes go through a replaceable storage layer (`backend/storage.py`, local disk under `backend/data/clips/` by default; or a Supabase bucket with `CLIP_STORAGE=supabase`, see `backend/README.md`). Clips expire after 30 days. `calibrations`, `matches` and `rounds` are in the schema for later. The schema is applied the first time the Docker volume is created; if the DB already existed, run `002_clips.sql` and `003_leaderboard.sql`.
 
 - **Calibrate:** two seconds of silence, then read one line at a normal volume. The page measures room noise and your speaking voice in LUFS and keeps them in this browser; **Download JSON** saves `calibration.json` for the scorer. Each take then shows how far its loudest 400 ms rose above your voice.
 - **Countdown:** 3-2-1, a random pause, then **BARK!** Recording starts on the cue, like a duel round. Stop during the countdown cancels.
 - **Loudest 400 ms** is K-weighted LUFS using pyloudnorm's filters and math, so it is directly comparable to loudness the scorer computes with pyloudnorm.
+
+## Deploying
+
+The frontend goes on Vercel and the API server on Render, with Supabase for the database and clip storage.
+
+The API server can't run as Vercel Functions. Duels and the ranked queue live in the server's memory, and Vercel runs Python as many short-lived copies that don't share memory. So `server.py` runs as one always-on container instead.
+
+1. **Supabase.** Set it up as in `backend/README.md` ("Running on Supabase"): run the schema and create the private `clips` bucket.
+2. **Render (API).** New → Blueprint, pick this repo. `render.yaml` builds `backend/Dockerfile` as one web service named `barkoff-api`. In the dashboard, set:
+   - `DATABASE_URL`: the Supabase **Session pooler** string. Render can't reach the direct `db.<ref>.supabase.co` host, which is IPv6-only.
+   - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+3. **Vercel (frontend).** Import the repo with **Root Directory** set to `frontend` (the Vite preset is detected). `frontend/vercel.json` proxies `/api/*` to `https://barkoff-api.onrender.com` and sends every other path to the React app. If Render gives the service a different URL, change it there.
+
+Because the browser only ever talks to the Vercel domain, the session cookie works without any CORS setup.
+
+On Render's free plan the server sleeps after 15 minutes without traffic. The first request after that waits about a minute while it starts, and a sleep drops any duel or queue in progress. A paid instance stays up.
