@@ -33,6 +33,15 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 export const listFriends = () => call<FriendList>('GET', '/api/friends')
 
+export interface Suggestion extends Friend {
+  /** Friends you have in common. */
+  mutual: number
+}
+
+/** Quick add: up to 10 players you aren't connected to, most mutual friends first. */
+export const listSuggestions = () =>
+  call<{ suggestions: Suggestion[] }>('GET', '/api/friends/suggestions').then((r) => r.suggestions)
+
 /** By @username, username or email. Resolves to a message to show. */
 export const addFriend = (query: string) => call<{ message: string }>('POST', '/api/friends', { query }).then((r) => r.message)
 

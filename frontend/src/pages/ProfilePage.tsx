@@ -1,7 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { logoutAccount, saveProfile, useAccount } from '../account'
-import { acceptFriend, addFriend, listFriends, removeFriend, type FriendList } from '../friends'
+import {
+  acceptFriend,
+  addFriend,
+  listFriends,
+  listSuggestions,
+  removeFriend,
+  type FriendList,
+  type Suggestion,
+} from '../friends'
 import { listClips, type Clip } from '../clips'
 import { DogSprite } from '../components/DogSprite'
 import { CalibrationSummary } from '../components/CalibrationSummary'
@@ -212,6 +220,7 @@ function SignedInProfile({
 
 function Friends() {
   const [list, setList] = useState<FriendList | null>(null)
+  const [suggested, setSuggested] = useState<Suggestion[]>([])
   const [query, setQuery] = useState('')
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -220,6 +229,9 @@ function Friends() {
     listFriends()
       .then(setList)
       .catch((err) => setNote(err instanceof Error ? err.message : 'Could not load friends.'))
+    listSuggestions()
+      .then(setSuggested)
+      .catch(() => {})
   }, [])
 
   // Every action reports back in the note line; list-changing ones also refresh the list.
@@ -232,6 +244,8 @@ function Friends() {
         setNote(out)
         setList(await listFriends())
       } else setList(out)
+      // Anyone just added or removed moves in or out of the quick add list.
+      setSuggested(await listSuggestions().catch(() => suggested))
     } catch (err) {
       setNote(err instanceof Error ? err.message : 'Something went wrong.')
     } finally {
@@ -281,6 +295,29 @@ function Friends() {
                     Decline
                   </button>
                 </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {suggested.length > 0 && (
+        <>
+          <h3>Quick add</h3>
+          <ul className="rows">
+            {suggested.map((p) => (
+              <li className="row" key={p.id}>
+                <span>
+                  {p.displayName} <span className="quiet">@{p.username}</span>
+                  {p.mutual > 0 && (
+                    <span className="quiet">
+                      {' '}
+                      · {p.mutual} mutual {p.mutual === 1 ? 'friend' : 'friends'}
+                    </span>
+                  )}
+                </span>
+                <button className="button button-secondary" disabled={busy} onClick={() => void run(() => addFriend(`@${p.username}`))}>
+                  Add
+                </button>
               </li>
             ))}
           </ul>
