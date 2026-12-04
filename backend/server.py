@@ -10,10 +10,10 @@ POST /api/score?sr=48000[&noise_lufs=-58.2&speech_lufs=-27.5]
     The browser decodes the take itself, so no FFmpeg is needed.
     noise_lufs and speech_lufs are the player's calibration; without them
     loudness is scored against a typical speaking voice.
-    Returns JSON: score.py's numbers plus the weights and the top YAMNet classes:
+    Returns JSON: score.py's numbers plus the top YAMNet classes:
         {"score", "loudness", "likeness", "loudness_lufs", "over_speech_lu",
-         "duration_s", "calibrated", "weights": {"loudness", "likeness"},
-         "top": [{"name", "score"}, ...]}
+         "duration_s", "calibrated", "top": [{"name", "score"}, ...]}
+    score is the loudness when likeness reaches scoring_config.LIKENESS_GATE, else 0.
 
 Accounts (accounts.py; need Postgres and DATABASE_URL, session in an HttpOnly cookie):
     POST   /api/register  {"email", "password", "displayName"}
@@ -132,8 +132,7 @@ def score(audio: np.ndarray, sr: int, calibration: Calibration | None) -> dict:
         {"name": names[i], "score": float(mean_scores[i])}
         for i in np.argsort(mean_scores)[::-1][:TOP_K]
     ]
-    weights = {"loudness": scorer.LOUDNESS_WEIGHT, "likeness": scorer.LIKENESS_WEIGHT}
-    return {**scorer.score(audio, sr, calibration), "weights": weights, "top": top}
+    return {**scorer.score(audio, sr, calibration), "top": top}
 
 
 def parse_calibration(query: dict) -> Calibration | None:

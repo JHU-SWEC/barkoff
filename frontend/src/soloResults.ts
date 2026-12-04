@@ -11,7 +11,6 @@ export interface SoloResult {
   loudnessLufs: number
   overSpeechLu: number
   calibrated: boolean
-  weights: { loudness: number; likeness: number }
   top: { name: string; score: number }[]
   takeId: number
   scoredAt: number
@@ -52,7 +51,6 @@ export function saveSoloResult(
     loudnessLufs: result.loudness_lufs,
     overSpeechLu: result.over_speech_lu,
     calibrated: result.calibrated,
-    weights: result.weights,
     top: result.top,
     takeId,
     scoredAt: Date.now(),

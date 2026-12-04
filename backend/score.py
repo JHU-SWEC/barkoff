@@ -1,4 +1,4 @@
-"""Score a bark: loudness, dog-likeness and the combined score.
+"""Score a bark: loudness, dog-likeness and the score (loudness, if it sounds like a dog).
 
 Usage:
     python score.py bark.webm
@@ -14,6 +14,7 @@ import json
 import sys
 
 import likeness
+import scoring_config as cfg
 from audio_io import load_audio
 from loudness import (
     DEFAULT_CALIBRATION,
@@ -21,13 +22,6 @@ from loudness import (
     loudness_score,
     max_short_term_loudness,
 )
-
-# Likeness-heavy, so sounding like a dog matters more than volume; at the
-# planning doc's 0.7 loudness, shouting beat barking. Check against a
-# hand-ranked set of team recordings before locking these in.
-LOUDNESS_WEIGHT = 0.2
-LIKENESS_WEIGHT = 0.8
-
 
 def score(audio, sr, calibration=None) -> dict:
     """All the numbers for one take."""
@@ -41,7 +35,8 @@ def score(audio, sr, calibration=None) -> dict:
         "over_speech_lu": lufs - cal.speech_lufs,
         "loudness": loud,
         "likeness": like,
-        "score": LOUDNESS_WEIGHT * loud + LIKENESS_WEIGHT * like,
+        # Loudest wins, as long as it sounds like a dog (scoring_config.LIKENESS_GATE).
+        "score": loud if like >= cfg.LIKENESS_GATE else 0.0,
         "calibrated": calibration is not None,
     }
 
@@ -71,10 +66,8 @@ def main() -> None:
         f"  ->  {result['loudness']:.2f}"
     )
     print(f"Likeness  {result['likeness']:.2f}  (YAMNet bark probability)")
-    print(
-        f"Score     {result['score']:.2f}  "
-        f"({LOUDNESS_WEIGHT} x loudness + {LIKENESS_WEIGHT} x likeness)"
-    )
+    verdict = "loudness" if result["likeness"] >= cfg.LIKENESS_GATE else "not dog-like enough"
+    print(f"Score     {result['score']:.2f}  ({verdict}; likeness must reach {cfg.LIKENESS_GATE})")
 
 
 if __name__ == "__main__":

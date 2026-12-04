@@ -106,14 +106,18 @@ python score.py bark.webm --json
 Decoded 5.00 s at 48000 Hz
 Loudness   -25.0 LUFS, +2.5 LU over your speaking voice  ->  0.50
 Likeness  0.61  (YAMNet bark probability)
-Score     0.59  (0.2 x loudness + 0.8 x likeness)
+Score     0.50  (loudness; likeness must reach 0.3)
 ```
 
 Loudness is the loudest 400 ms window, so a click or mic bump can't count.
 It scores 0 at 10 LU under your speaking voice and 1 at 15 LU over it, and
 0 if the take barely clears the room noise. Without a calibration file it
-assumes a typical speaking voice (-30 LUFS). These constants and the 0.2/0.8
-weights are provisional, at the top of `loudness.py` and `score.py`.
+assumes a typical speaking voice (-30 LUFS). These constants are at the top
+of `loudness.py`.
+
+The score is the loudness, but only when likeness reaches
+`LIKENESS_GATE` (0.3) in `scoring_config.py`; below that the take scores 0.
+`frontend/src/score.ts` repeats the number for its explanations.
 
 ## Benchmark likeness
 

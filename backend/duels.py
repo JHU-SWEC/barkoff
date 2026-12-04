@@ -377,10 +377,10 @@ class Arena:
 
     def _bot_bark(self, bot_id: str) -> Bark:
         spec = BOTS[bot_id.split("-")[1]]
-        score = min(1.0, max(0.02, self._rng.gauss(spec["mean"], spec["spread"])))
-        loudness = min(1.0, max(0.0, score + self._rng.uniform(-0.1, 0.25)))
-        # Back out a likeness that makes the weighted total come to `score`.
-        likeness = min(1.0, max(0.0, (score - 0.2 * loudness) / 0.8))
+        # Bots always sound like a dog, so their score is their loudness.
+        loudness = min(1.0, max(0.02, self._rng.gauss(spec["mean"], spec["spread"])))
+        likeness = self._rng.uniform(0.35, 0.95)
+        score = loudness
         # The loudness mapping run backwards (loudness.py: 0 at -10 LU, 1 at +15 LU, typical voice -30 LUFS).
         over = round(-10 + 25 * loudness, 1)
         heard = "Bark" if likeness > 0.6 else "Dog" if likeness > 0.35 else "Animal"

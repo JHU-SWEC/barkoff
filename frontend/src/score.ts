@@ -1,7 +1,8 @@
 import type { Calibration } from './calibration'
 
 // Sends a take to the local scoring server (backend/server.py), which runs score.py's score():
-// loudness against the player's calibration, YAMNet likeness, and the weighted total.
+// loudness against the player's calibration, YAMNet likeness, and the score: the loudness, if the
+// bark sounds enough like a dog.
 // The browser decodes the take at its own rate (not 16 kHz: loudness weights the range above
 // 8 kHz), so the server needs no FFmpeg.
 
@@ -13,9 +14,11 @@ export interface ScoreResult {
   over_speech_lu: number
   duration_s: number
   calibrated: boolean
-  weights: { loudness: number; likeness: number }
   top: { name: string; score: number }[]
 }
+
+/** A bark only scores once likeness reaches this; then the score is its loudness. Same as backend/scoring_config.py. */
+export const LIKENESS_GATE = 0.3
 
 const UNREACHABLE = 'The scoring server isn’t reachable. Start it with python backend/server.py.'
 

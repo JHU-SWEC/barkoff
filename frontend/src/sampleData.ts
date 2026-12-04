@@ -1,5 +1,5 @@
 // Placeholder content for the stub pages. Delete each export as the API replaces it.
-// Scores use the scorer's 0-1 scale and its weights, so the layouts are tested with realistic numbers.
+// Scores use the scorer's 0-1 scale and rule (score = loudness when dog-like), so the layouts are tested with realistic numbers.
 
 export interface SamplePlayer {
   name: string
@@ -20,9 +20,9 @@ export const SAMPLE_ME: SamplePlayer = { name: 'Guest', elo: 1248, wins: 7, loss
 export const SAMPLE_OPPONENT: SamplePlayer = { name: 'Porch Alarm', elo: 1262, wins: 12, losses: 9, bestBark: 0.8 }
 
 export const SAMPLE_ROUNDS: { you: SampleBark; them: SampleBark }[] = [
-  { you: { score: 0.75, loudness: 0.9, likeness: 0.71 }, them: { score: 0.68, loudness: 0.82, likeness: 0.64 } },
-  { you: { score: 0.56, loudness: 0.74, likeness: 0.52 }, them: { score: 0.73, loudness: 0.88, likeness: 0.69 } },
-  { you: { score: 0.83, loudness: 0.93, likeness: 0.8 }, them: { score: 0.7, loudness: 0.85, likeness: 0.66 } },
+  { you: { score: 0.9, loudness: 0.9, likeness: 0.71 }, them: { score: 0.82, loudness: 0.82, likeness: 0.64 } },
+  { you: { score: 0.74, loudness: 0.74, likeness: 0.52 }, them: { score: 0.88, loudness: 0.88, likeness: 0.69 } },
+  { you: { score: 0.93, loudness: 0.93, likeness: 0.8 }, them: { score: 0.85, loudness: 0.85, likeness: 0.66 } },
 ]
 
 export const SAMPLE_ELO_CHANGE = 18
