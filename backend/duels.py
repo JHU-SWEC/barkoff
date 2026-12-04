@@ -8,6 +8,10 @@ Public interface (all times are server seconds, passed in so tests control the c
     arena.duel_view(duel_id, player_id, now) -> what that player's screen shows
     arena.submit(duel_id, player_id, round_index, bark, now) -> duel_view
     arena.forfeit(player_id, now)   leave an unfinished duel: the opponent wins it
+    arena.challenge(from_id, to_id, rated, now) / accept_challenge / cancel_challenge / challenges_for
+                                    a friend challenge (the server checks they're friends)
+    arena.set_face(duel_id, player_id, on) / send_signal / signals_for
+                                    face cam: who has it on, and the WebRTC messages passed between them
     Arena(on_ranked_finish=fn)      fn(duel, arena) runs once per ranked duel, after Elo moves
 
 A round, from the server's clock:
@@ -52,6 +56,12 @@ BOTS = {
     "normal": {"mean": 0.55, "spread": 0.12, "name": "Barkley Bot", "dog": "beagle"},
     "hard": {"mean": 0.75, "spread": 0.1, "name": "Cerberus 3000", "dog": "husky"},
 }
+# A friend challenge stays open this long without an answer.
+CHALLENGE_TTL_S = 60.0
+# WebRTC messages passed between the two browsers: an offer, an answer, then ICE candidates.
+SIGNAL_KINDS = {"offer", "answer", "ice"}
+MAX_SIGNALS = 200  # per player per duel; a connection needs a few dozen at most
+
 # The map is picked when the duel is made, so both screens land the roulette on the same one.
 STAGES = ["sidewalk", "park", "vet", "petco", "playground"]
 
@@ -133,6 +143,10 @@ class Duel:
     elo_before: dict[str, int] = field(default_factory=dict)
     elo_after: dict[str, int] = field(default_factory=dict)
     bot: str | None = None  # the bot's player id in a practice duel; practice duels are unranked
+    unranked: bool = False  # an unrated friend challenge: no Elo, no record
+    face: dict[str, bool] = field(default_factory=dict)  # who has face cam on
+    # Each player's inbox of WebRTC messages from the other: (seq, kind, data).
+    inbox: dict[str, list[tuple[int, str, object]]] = field(default_factory=dict)
     forfeited_by: str | None = None
     stage: str = STAGES[0]
 
@@ -148,6 +162,16 @@ class Duel:
         return b if player_id == a else a
 
 
+@dataclass
+class Challenge:
+    id: str
+    from_id: str
+    to_id: str
+    rated: bool
+    created_at: float
+    duel_id: str | None = None
+
+
 class DuelError(Exception):
     """A request the duel can't accept; the message is safe to show the player."""
 
@@ -160,6 +184,7 @@ class Arena:
         self.duels: dict[str, Duel] = {}
         self.active: dict[str, str] = {}  # player id -> duel id until that duel ends
         self.bots: dict[str, Player] = {}  # kept apart so they never reach the leaderboard
+        self.challenges: dict[str, Challenge] = {}
         self._rng = rng or random.Random()
 
     # ---------- players and queue ----------
@@ -229,6 +254,78 @@ class Arena:
         duel.forfeited_by = player_id
         self._finish(duel, duel.other(player_id), now)
 
+    # ---------- friend challenges ----------
+
+    def challenge(self, from_id: str, to_id: str, rated: bool, now: float) -> dict:
+        """Challenge a friend. Replaces your earlier challenge; it expires unanswered after CHALLENGE_TTL_S."""
+        self._player(from_id)
+        if from_id == to_id:
+            raise DuelError("You can't challenge yourself.")
+        self._drop_challenges(lambda c: c.from_id == from_id and c.duel_id is None)
+        c = Challenge(secrets.token_urlsafe(8), from_id, to_id, rated, now)
+        self.challenges[c.id] = c
+        return self.challenges_for(from_id, now)
+
+    def challenges_for(self, player_id: str, now: float) -> dict:
+        self._drop_challenges(lambda c: now - c.created_at > CHALLENGE_TTL_S)
+        incoming = [
+            {"id": c.id, "from": self.players[c.from_id].public(), "rated": c.rated}
+            for c in self.challenges.values()
+            if c.to_id == player_id and c.duel_id is None
+        ]
+        mine = next((c for c in self.challenges.values() if c.from_id == player_id), None)
+        outgoing = None
+        if mine is not None:
+            outgoing = {"id": mine.id, "to": mine.to_id, "rated": mine.rated, "duel_id": mine.duel_id,
+                        "expires_at": mine.created_at + CHALLENGE_TTL_S}
+            if mine.duel_id is not None:  # seen by the challenger: done
+                del self.challenges[mine.id]
+        return {"incoming": incoming, "outgoing": outgoing}
+
+    def accept_challenge(self, challenge_id: str, player_id: str, now: float) -> dict:
+        self._player(player_id)
+        c = self.challenges.get(challenge_id)
+        if c is None or c.to_id != player_id or c.duel_id is not None or now - c.created_at > CHALLENGE_TTL_S:
+            raise DuelError("That challenge is no longer open.")
+        for pid in (c.from_id, c.to_id):
+            self.forfeit(pid, now)
+            self.queue.leave(pid)
+        duel = self._start_duel(c.from_id, c.to_id, now)
+        duel.unranked = not c.rated
+        c.duel_id = duel.id
+        return {"status": "matched", "duel_id": duel.id}
+
+    def cancel_challenge(self, challenge_id: str, player_id: str) -> None:
+        """Withdraw your challenge, or decline one sent to you."""
+        c = self.challenges.get(challenge_id)
+        if c is not None and player_id in (c.from_id, c.to_id) and c.duel_id is None:
+            del self.challenges[challenge_id]
+
+    def _drop_challenges(self, gone) -> None:
+        for cid in [cid for cid, c in self.challenges.items() if gone(c)]:
+            del self.challenges[cid]
+
+    # ---------- face cam ----------
+
+    def set_face(self, duel_id: str, player_id: str, on: bool) -> None:
+        self._duel(duel_id, player_id).face[player_id] = on
+
+    def send_signal(self, duel_id: str, player_id: str, kind: str, data: object) -> None:
+        """Pass a WebRTC offer, answer or ICE candidate to the opponent."""
+        duel = self._duel(duel_id, player_id)
+        if duel.bot:
+            return
+        if kind not in SIGNAL_KINDS:
+            raise DuelError("Unknown signal.")
+        box = duel.inbox.setdefault(duel.other(player_id), [])
+        if len(box) >= MAX_SIGNALS:
+            raise DuelError("Too many signals for this duel.")
+        box.append((len(box) + 1, kind, data))
+
+    def signals_for(self, duel_id: str, player_id: str, after: int) -> list[dict]:
+        box = self._duel(duel_id, player_id).inbox.get(player_id, [])
+        return [{"seq": seq, "kind": kind, "data": data} for seq, kind, data in box if seq > after]
+
     # ---------- duels ----------
 
     def duel_view(self, duel_id: str, player_id: str, now: float) -> dict:
@@ -244,7 +341,9 @@ class Arena:
             "phase": self._phase(duel, now),
             "you": self._any_player(player_id).public(),
             "opponent": self._any_player(them).public(),
-            "ranked": duel.bot is None,
+            "ranked": duel.bot is None and not duel.unranked,
+            "bot": duel.bot is not None,
+            "face": {"you": duel.face.get(player_id, False), "opponent": duel.face.get(them, False)},
             "stage": duel.stage,
             "intro_at": duel.created_at,
             "wins": {"you": duel.wins(player_id), "opponent": duel.wins(them)},
@@ -398,7 +497,7 @@ class Arena:
         duel.ended_at = when
         for pid in duel.players:
             self.active.pop(pid, None)
-        if duel.bot:
+        if duel.bot or duel.unranked:
             duel.elo_after = dict(duel.elo_before)
             return
         score_a = 0.5 if winner is None else 1.0 if winner == a else 0.0

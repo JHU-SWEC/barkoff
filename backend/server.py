@@ -49,6 +49,20 @@ and every duel response carries server_now so clients can sync their clocks):
                                         position is the camera verdict ("ok" or a foul)
     GET    /api/matches?limit=20        the signed-in player's recent ranked duels (matches.py)
 
+Friends (friends.py, signed in): GET/POST /api/friends, POST /api/friends/<id>/accept,
+DELETE /api/friends/<id>.
+
+Friend challenges (accounts only; both must be friends):
+    GET    /api/challenges?player_id=   -> {"incoming": [...], "outgoing": {..., "duel_id"} | null}
+    POST   /api/challenges?player_id=   {"friend_id", "rated"} challenge a friend (open 60 s)
+    POST   /api/challenges/<id>/accept?player_id=   -> {"status": "matched", "duel_id"}
+    DELETE /api/challenges/<id>?player_id=          withdraw or decline
+
+Face cam (WebRTC between the two browsers; this server only passes messages):
+    POST   /api/duels/<id>/face?player_id=&on=1|0   your face cam switch
+    POST   /api/duels/<id>/signal?player_id=  {"kind": "offer"|"answer"|"ice", "data"}
+    GET    /api/duels/<id>/signal?player_id=&after=N  messages from the opponent after seq N
+
 An account's player_id is its user id and only works with that account's session
 cookie. Duels run in memory; a ranked duel's result is saved to Postgres when it
 ends, so account ratings survive a restart. Guest ratings don't.
@@ -70,6 +84,7 @@ import numpy as np
 
 import accounts
 import clips
+import friends
 import leaderboard
 import likeness
 import matches
@@ -89,6 +104,10 @@ PLAYER_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 MAX_NAME = 24
 DUEL_ROUND = re.compile(r"^/api/duels/([A-Za-z0-9_-]+)/rounds/(\d+)$")
 DUEL = re.compile(r"^/api/duels/([A-Za-z0-9_-]+)$")
+DUEL_FACE = re.compile(r"^/api/duels/([A-Za-z0-9_-]+)/face$")
+DUEL_SIGNAL = re.compile(r"^/api/duels/([A-Za-z0-9_-]+)/signal$")
+CHALLENGE = re.compile(r"^/api/challenges/([A-Za-z0-9_-]+)(/accept)?$")
+MAX_SIGNAL_BYTES = 16 * 1024  # an SDP offer is a few KB
 
 GUEST_PREFIX = "guest-"
 # With Postgres configured, ranked duels are between accounts so every rating is saved.
@@ -215,6 +234,8 @@ class Handler(BaseHTTPRequestHandler):
             accounts.handle(self, actions[method, path])
         elif path == "/api/leaderboard" and method == "GET":
             leaderboard.handle(self)
+        elif path == "/api/friends" or path.startswith("/api/friends/"):
+            friends.handle(self, method)
         elif path == "/api/matches" and method == "GET":
             matches.handle(self)
         elif (path == "/api/clips" and method in ("GET", "POST")) or (path.startswith("/api/clips/") and method == "GET"):
@@ -258,6 +279,38 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/duels/bot" and method == "POST":
             pid = self._player(query)
             return arena.start_bot_duel(pid, query.get("level", ["normal"])[0], now)
+        if path == "/api/challenges":
+            pid = self._account_player(query)
+            if method == "GET":
+                return arena.challenges_for(pid, now)
+            if method == "POST":
+                body = self._read_json()
+                friend = player_id(body.get("friend_id"))
+                if not friends.are_friends(pid, friend):
+                    raise DuelError("You can only challenge friends.")
+                return arena.challenge(pid, friend, bool(body.get("rated")), now)
+        if m := CHALLENGE.match(path):
+            pid = self._account_player(query)
+            if method == "POST" and m[2]:
+                return arena.accept_challenge(m[1], pid, now)
+            if method == "DELETE" and not m[2]:
+                arena.cancel_challenge(m[1], pid)
+                return arena.challenges_for(pid, now)
+        if (m := DUEL_FACE.match(path)) and method == "POST":
+            arena.set_face(m[1], self._player(query), query.get("on", ["0"])[0] == "1")
+            return {"ok": True}
+        if m := DUEL_SIGNAL.match(path):
+            pid = self._player(query)
+            if method == "POST":
+                body = self._read_json(MAX_SIGNAL_BYTES)
+                arena.send_signal(m[1], pid, str(body.get("kind")), body.get("data"))
+                return {"ok": True}
+            if method == "GET":
+                try:
+                    after = int(query.get("after", ["0"])[0])
+                except ValueError as err:
+                    raise BadRequest("after must be an integer") from err
+                return {"signals": arena.signals_for(m[1], pid, after)}
         if (m := DUEL.match(path)) and method == "GET":
             return arena.duel_view(m[1], self._player(query), now)
         if (m := DUEL_ROUND.match(path)) and method == "POST":
@@ -298,9 +351,15 @@ class Handler(BaseHTTPRequestHandler):
         _session_ids[token] = (user["id"], time.time())
         return user["id"]
 
-    def _read_json(self) -> dict:
+    def _account_player(self, query: dict) -> str:
+        pid = self._player(query)
+        if pid.startswith(GUEST_PREFIX):
+            raise Unauthorized("Sign in to challenge friends.")
+        return pid
+
+    def _read_json(self, limit: int = 4096) -> dict:
         length = int(self.headers.get("Content-Length", "0") or 0)
-        if not 0 < length <= 4096:
+        if not 0 < length <= limit:
             raise BadRequest("Send a small JSON body")
         try:
             body = json.loads(self.rfile.read(length))
