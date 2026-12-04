@@ -10,18 +10,21 @@ DATABASE_URL=postgresql://barkoff:barkoff@localhost:5432/barkoff
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import hmac
 import json
 import os
 import re
 import secrets
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 
 try:
     import psycopg
     from psycopg import errors as pg_errors
+    from psycopg_pool import ConnectionPool
 except ImportError:  # scored takes still work if the driver was never installed
     psycopg = None
     pg_errors = None
@@ -79,17 +82,37 @@ def _database_url() -> str:
             "Accounts need Postgres. Start it with docker compose up -d, then set DATABASE_URL.",
         )
     if psycopg is None:
-        raise AccountError(503, "Accounts need the psycopg package. pip install -r backend/requirements.txt")
+        raise AccountError(503, "Accounts need psycopg and psycopg-pool. pip install -r backend/requirements.txt")
     return url
 
 
+_pool_instance = None
+
+
+def _pool():
+    # Reuse connections: a hosted database (Supabase) costs a TLS handshake per new one.
+    global _pool_instance
+    if _pool_instance is None:
+        _pool_instance = ConnectionPool(
+            _database_url(), min_size=1, max_size=4, open=True, check=ConnectionPool.check_connection
+        )
+        atexit.register(_pool_instance.close)  # stop its worker threads cleanly on Ctrl-C
+    return _pool_instance
+
+
+@contextmanager
 def _connect():
+    """A pooled connection: commits if the block succeeds; the pool rolls back otherwise."""
+    pool = _pool()
     try:
-        return psycopg.connect(_database_url())
-    except AccountError:
-        raise
+        conn = pool.getconn(timeout=5)
     except Exception as err:
         raise AccountError(503, f"Could not reach Postgres: {err}") from err
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        pool.putconn(conn)
 
 
 def _user_json(row: tuple) -> dict:

@@ -3,3 +3,4 @@
 pyloudnorm>=0.1.1
 pytest>=8.0
 psycopg[binary]>=3.2
+psycopg-pool>=3.2
