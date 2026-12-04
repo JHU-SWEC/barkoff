@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useAccount } from '../account'
+import { listFriends, type Friend } from '../friends'
+import { useFaceLink } from '../useFaceLink'
 import { SoundToggle } from '../components/AppShell'
 import { Backdrop, Skyline } from '../components/Backdrop'
 import { DogSprite, WalkingDog } from '../components/DogSprite'
 import { FaceCutout } from '../components/FaceCutout'
 import { dogById, spriteUrl, useDog, type Dog } from '../dogs'
-import type { BotLevel, DuelBark, DuelView } from '../duelApi'
+import { setFace, type BotLevel, type DuelBark, type DuelView } from '../duelApi'
 import { saveLastDuel } from '../lastDuel'
 import { MAPS, mapIndex } from '../maps'
 import { MAX_NAME, loadName, saveName } from '../player'
@@ -20,7 +22,7 @@ import './DuelPage.css'
 // cards at the bottom, a stage picked by roulette in between. The server runs the rounds (useDuel);
 // this page records at the cue, sends the take, and stages the fight around the real results.
 
-type Mode = { kind: 'ranked' } | { kind: 'bot'; level: BotLevel }
+type Mode = { kind: 'ranked' } | { kind: 'bot'; level: BotLevel } | { kind: 'friend' }
 type Side = 'you' | 'them'
 
 const BOT_LEVELS: { level: BotLevel; label: string; blurb: string }[] = [
@@ -306,6 +308,28 @@ export default function DuelPage() {
 
   const view = stage.kind === 'duel' ? stage.view : null
   const now = useNow(serverNow, view != null && view.result == null)
+
+  // ---------- face cam ----------
+  // Off at the start of every duel; flip it any round. Faces show only while both players have it on.
+
+  const [faceCam, setFaceCam] = useState<{ duelId: string; on: boolean } | null>(null)
+  const faceOn = faceCam != null && faceCam.duelId === view?.id && faceCam.on
+  const toggleFace = () => {
+    if (!view) return
+    const on = !faceOn
+    setFaceCam({ duelId: view.id, on })
+    void setFace(view.id, duel.playerId, on).catch(() => setFaceCam({ duelId: view.id, on: !on }))
+  }
+  const faceLink = useFaceLink({
+    duelId: view && !view.bot ? view.id : null,
+    playerId: duel.playerId,
+    opponentId: view?.opponent.id ?? null,
+    bothOn: faceOn && (view?.face.opponent ?? false),
+    sending: faceOn,
+    video: camVideo,
+    faceRef,
+  })
+  const themFace = view?.face.opponent && !view.bot ? faceLink.remote : null
   const moment: Moment | null = view ? momentOf(view, now) : null
   const round = view?.round ?? null
   const scene = moment?.kind ?? stage.kind
@@ -498,7 +522,17 @@ export default function DuelPage() {
 
   // ---------- lobby ----------
 
-  const searching = stage.kind === 'queue' || stage.kind === 'joining'
+  const searching = stage.kind === 'queue' || stage.kind === 'joining' || stage.kind === 'challenge'
+
+  // Friends to challenge, loaded when the menu opens (signed in only).
+  const [friends, setFriends] = useState<Friend[] | null>(null)
+  const menuOpen = !view && !searching && account != null
+  useEffect(() => {
+    if (!menuOpen) return
+    listFriends()
+      .then((list) => setFriends(list.friends))
+      .catch(() => setFriends([]))
+  }, [menuOpen])
 
   // Position gate: the menu stays shut until you've held still inside the outline.
   const [positioned, setPositioned] = useState(false)
@@ -523,11 +557,20 @@ export default function DuelPage() {
       // The recorder reports a blocked mic when the round starts.
     }
     if (next.kind === 'bot') void duel.playBot(trimmed, myDog.id, next.level)
-    else void duel.findMatch(trimmed, myDog.id)
+    else if (next.kind === 'ranked') void duel.findMatch(trimmed, myDog.id)
+  }
+
+  const challenge = async (friend: Friend, rated: boolean) => {
+    await start({ kind: 'friend' })
+    void duel.challengeFriend(fighter.trim(), myDog.id, friend, rated)
+  }
+  const acceptChallenge = async (challengeId: string) => {
+    await start({ kind: 'friend' })
+    void duel.accept(fighter.trim(), myDog.id, challengeId)
   }
 
   const leave = () => {
-    if (stage.kind === 'queue') void duel.cancel()
+    if (stage.kind === 'queue' || stage.kind === 'challenge') void duel.cancel()
     if (document.fullscreenElement) void document.exitFullscreen()
     navigate('/')
   }
@@ -616,6 +659,14 @@ export default function DuelPage() {
                     className="fighter-sprite"
                     label={`${view?.opponent.name}’s ${themDog.breed}`}
                   />
+                  {themFace && (
+                    <FaceCutout
+                      dog={themDog}
+                      barking={recentAttack('them') || fighterState('them') === 'fighter-win'}
+                      remote={themFace}
+                      flip
+                    />
+                  )}
                 </div>
               </div>
               {fighterState('them') === 'fighter-lose' && (
@@ -708,7 +759,7 @@ export default function DuelPage() {
         <HealthBar
           side="them"
           name={view?.opponent.name ?? (searching ? 'Searching…' : 'Challenger')}
-          sub={view ? (view.ranked ? `Elo ${view.opponent.elo}` : `${themDog?.breed} · CPU`) : '???'}
+          sub={view ? (view.ranked ? `Elo ${view.opponent.elo}` : view.bot ? `${themDog?.breed} · CPU` : 'Friendly') : '???'}
           dog={themDog}
           hp={hp.them}
           won={wins.opponent}
@@ -723,6 +774,23 @@ export default function DuelPage() {
       </button>
 
       <div className="game-tools">
+        {view && !view.bot && !over && (
+          <button
+            className="tool"
+            onClick={toggleFace}
+            aria-pressed={faceOn}
+            title={
+              faceOn
+                ? 'Your face is shared with your opponent while they have face cam on too'
+                : 'Share your face with your opponent. Both of you need it on; it connects your browsers directly.'
+            }
+          >
+            {faceOn ? 'Face cam: on' : 'Face cam: off'}
+            {faceOn && view.face.opponent && faceLink.status === 'connecting' && ' (connecting…)'}
+            {faceOn && faceLink.status === 'failed' && ' (can’t connect)'}
+            {faceOn && !view.face.opponent && ' (waiting for them)'}
+          </button>
+        )}
         <SoundToggle className="tool tool-icon" />
         <button
           className="tool tool-icon"
@@ -801,7 +869,7 @@ export default function DuelPage() {
             </span>
           )}
           <div className="pcard-text">
-            <span className="pcard-tag">{view && !view.ranked ? 'CPU' : 'P2'}</span>
+            <span className="pcard-tag">{view?.bot ? 'CPU' : 'P2'}</span>
             <span className="pcard-score num">{themDog ? themScore : '—'}</span>
             <span className="pcard-name">{themDog?.name ?? '???'}</span>
           </div>
@@ -855,6 +923,51 @@ export default function DuelPage() {
                 </button>
               ))}
             </div>
+            {account && (
+              <>
+                {duel.incoming.map((c) => (
+                  <div className="menu-challenge" key={c.id} role="status">
+                    <span>
+                      <strong>{c.from.name}</strong> challenges you ({c.rated ? 'rated' : 'unrated'})
+                    </span>
+                    <span className="menu-row">
+                      <button type="button" className="menu-small menu-primary" disabled={!cameraOn} onClick={() => void acceptChallenge(c.id)}>
+                        Accept
+                      </button>
+                      <button type="button" className="menu-small" onClick={() => void duel.decline(c.id)}>
+                        Decline
+                      </button>
+                    </span>
+                  </div>
+                ))}
+                <p className="menu-label">Challenge a friend</p>
+                {friends == null ? (
+                  <p className="menu-note">Loading friends…</p>
+                ) : friends.length === 0 ? (
+                  <p className="menu-note">
+                    No friends yet. <Link to="/profile">Add friends on Profile</Link>
+                  </p>
+                ) : (
+                  <ul className="menu-friends">
+                    {friends.map((f) => (
+                      <li key={f.id}>
+                        <span>
+                          {f.displayName} <span className="menu-friend-elo">{f.elo}</span>
+                        </span>
+                        <span className="menu-row">
+                          <button type="button" className="menu-small" disabled={!cameraOn} onClick={() => void challenge(f, true)}>
+                            Rated
+                          </button>
+                          <button type="button" className="menu-small" disabled={!cameraOn} onClick={() => void challenge(f, false)}>
+                            Unrated
+                          </button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
             <p className="menu-note">
               {`Fighting as ${myDog.name}. `}
               <Link to="/#your-dog">Change dog</Link>
@@ -887,9 +1000,14 @@ export default function DuelPage() {
           </div>
           <div className="search-panel">
             <p className="search-title">
-              Searching for an opponent<span className="dots" />
+              {stage.kind === 'challenge' ? `Waiting for ${stage.friend} to accept` : 'Searching for an opponent'}
+              <span className="dots" />
             </p>
-            {stage.kind === 'queue' ? (
+            {stage.kind === 'challenge' ? (
+              <p className="search-note">
+                {stage.rated ? 'Rated' : 'Unrated'} challenge. It lapses if they don’t answer within a minute.
+              </p>
+            ) : stage.kind === 'queue' ? (
               <dl className="queue-stats">
                 <div>
                   <dt>Waiting</dt>
@@ -926,9 +1044,11 @@ export default function DuelPage() {
 
       {over && view && (
         <div className="after">
-          <button className="menu-small menu-primary" onClick={() => void start(mode)}>
-            {mode.kind === 'bot' ? 'Rematch' : 'Find another match'}
-          </button>
+          {mode.kind !== 'friend' && (
+            <button className="menu-small menu-primary" onClick={() => void start(mode)}>
+              {mode.kind === 'bot' ? 'Rematch' : 'Find another match'}
+            </button>
+          )}
           <button className="menu-small" onClick={() => duel.backToLobby()}>
             Change mode
           </button>

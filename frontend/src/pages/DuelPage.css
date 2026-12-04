@@ -638,6 +638,11 @@
   pointer-events: none;
 }
 
+/* The opponent's dog faces left, so their face overlay is mirrored with it. */
+:where(.game) .dog-face-flip {
+  transform: scaleX(-1);
+}
+
 :where(.game) .dog-face-video {
   --scale: 1.36;
 
@@ -1388,6 +1393,45 @@
 :where(.game) .menu-big:disabled,
 :where(.game) .menu-bot:disabled {
   opacity: 0.45;
+}
+
+/* A friend's challenge, at the top of your menu until you answer it. */
+:where(.game) .menu-challenge {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 3px solid var(--stroke);
+  border-radius: 4px;
+  background: #ffe9a8;
+  text-align: center;
+}
+
+:where(.game) .menu-friends {
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+:where(.game) .menu-friends li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+:where(.game) .menu-friends .menu-small {
+  height: 34px;
+  padding: 0 10px;
+}
+
+:where(.game) .menu-friend-elo {
+  color: #62564a;
+  font-family: var(--mono);
+  font-size: 12px;
 }
 
 :where(.game) .menu-note {

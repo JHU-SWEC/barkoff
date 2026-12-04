@@ -8,6 +8,8 @@ SET username = coalesce(nullif(left(lower(regexp_replace(display_name, '[^a-zA-Z
 WHERE username IS NULL;
 UPDATE users SET username = 'player_' || substr(md5(id::text), 1, 8) WHERE length(username) < 7;
 ALTER TABLE users ALTER COLUMN username SET NOT NULL;
+-- Lets code from before this migration keep creating accounts; new code always picks one.
+ALTER TABLE users ALTER COLUMN username SET DEFAULT 'player_' || substr(md5(random()::text), 1, 10);
 ALTER TABLE users ADD CONSTRAINT users_username_key UNIQUE (username);
 ALTER TABLE users ADD CONSTRAINT users_username_format CHECK (username ~ '^[a-z0-9_]{3,20}$');
 

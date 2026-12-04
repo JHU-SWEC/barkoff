@@ -8,7 +8,7 @@ CREATE TABLE users (
     password_hash text NOT NULL,
     display_name text NOT NULL,
     -- Unique handle for finding friends (accounts.clean_username).
-    username text NOT NULL,
+    username text NOT NULL DEFAULT 'player_' || substr(md5(random()::text), 1, 10),
     elo integer NOT NULL DEFAULT 1000,
     wins integer NOT NULL DEFAULT 0,
     losses integer NOT NULL DEFAULT 0,

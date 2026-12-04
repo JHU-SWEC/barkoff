@@ -5,6 +5,8 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 export interface Account {
   id: string
   email: string
+  /** Unique handle friends add you by. */
+  username: string
   displayName: string
   elo: number
   wins: number
@@ -42,8 +44,8 @@ export async function fetchAccount(): Promise<Account | null> {
   return (payload?.account as Account | undefined) ?? null
 }
 
-export function registerAccount(email: string, password: string, displayName: string) {
-  return post('/api/register', { email, password, displayName })
+export function registerAccount(email: string, password: string, displayName: string, username: string) {
+  return post('/api/register', { email, password, displayName, username })
 }
 
 export function loginAccount(email: string, password: string) {
@@ -71,13 +73,14 @@ export function logoutAccount() {
   return post('/api/logout')
 }
 
-export async function saveDisplayName(displayName: string): Promise<Account> {
+/** Change your display name, username, or both. */
+export async function saveProfile(changes: { displayName?: string; username?: string }): Promise<Account> {
   let res: Response
   try {
     res = await fetch('/api/me', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ displayName }),
+      body: JSON.stringify(changes),
     })
   } catch {
     throw new Error(UNREACHABLE)
