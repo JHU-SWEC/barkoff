@@ -28,6 +28,11 @@ Clips (clips.py, signed in):
                           Body: raw audio bytes (webm/m4a/...), stored via storage.get_storage()
     GET    /api/clips, /api/clips/<id>, /api/clips/<id>/audio
 
+Clip review (clips.py, accounts in ADMIN_EMAILS only):
+    GET    /api/admin/clips                every solo clip, newest first
+    GET    /api/admin/clips/<id>/audio
+    PATCH  /api/admin/clips/<id>           {"manualScore": 0..1 or null}
+
 GET /api/leaderboard?limit=50   accounts by Elo (leaderboard.py, public)
 
 Duels (see duels.py for the round timeline; all times are server epoch seconds,
@@ -239,6 +244,8 @@ class Handler(BaseHTTPRequestHandler):
             matches.handle(self)
         elif (path == "/api/clips" and method in ("GET", "POST")) or (path.startswith("/api/clips/") and method == "GET"):
             clips.handle(self, method)
+        elif path.startswith("/api/admin/clips"):
+            clips.handle_admin(self, method)
         else:
             return False
         return True

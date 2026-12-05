@@ -50,6 +50,9 @@ CREATE TABLE clips (
     client_take_id integer,
     created_at timestamptz NOT NULL DEFAULT now(),
     expires_at timestamptz NOT NULL,
+    -- Set by an admin on the Review page (clips.py admin routes): what the take should have scored.
+    manual_score real CHECK (manual_score BETWEEN 0 AND 1),
+    reviewed_at timestamptz,
     CONSTRAINT clips_kind CHECK (kind IN ('solo', 'duel')),
     CONSTRAINT clips_byte_size CHECK (byte_size > 0)
 );
