@@ -24,7 +24,8 @@ export interface Clip {
 
 const UNREACHABLE = 'The server isn’t reachable. Start it with python backend/server.py.'
 
-export async function uploadClip(blob: Blob, result: ScoreResult, clientTakeId: number): Promise<Clip> {
+/** foul: the camera check's reason when it failed; the clip is kept but doesn't count toward bests. */
+export async function uploadClip(blob: Blob, result: ScoreResult, clientTakeId: number, foul?: string): Promise<Clip> {
   const contentType = blob.type || 'audio/webm'
   const meta = {
     kind: 'solo',
@@ -37,6 +38,7 @@ export async function uploadClip(blob: Blob, result: ScoreResult, clientTakeId: 
     overSpeechLu: result.over_speech_lu,
     durationS: result.duration_s,
     calibrated: result.calibrated,
+    foul,
   }
 
   let res: Response
