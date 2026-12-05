@@ -7,15 +7,21 @@ an account; guests keep scores in the browser only.
 
 from __future__ import annotations
 
+import io
 import json
 import re
+import sys
+import threading
 import uuid
+import wave
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
 import accounts
 import leaderboard as lb
+import numpy as np
+
 from storage import get_storage
 
 CLIP_DAYS = 30
@@ -232,6 +238,52 @@ def create_clip(handler: BaseHTTPRequestHandler) -> dict:
         raise
 
     return _public_clip(row)
+
+
+def _wav(samples: np.ndarray, sr: int) -> bytes:
+    """Float samples (-1..1) as a 16-bit mono WAV."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(sr)
+        out.writeframes((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
+    return buf.getvalue()
+
+
+def save_duel_take(user_id: str, samples: np.ndarray, sr: int, result: dict, score: float) -> None:
+    """Keep a duel round's take on the player's account (kind 'duel'), in the background so the
+    upload doesn't hold up the single-threaded server. score is the round score (0 after a foul)."""
+
+    def run() -> None:
+        clip_id = uuid.uuid4()
+        key = f"{user_id}/{clip_id}.wav"
+        audio = _wav(samples, sr)
+        storage = get_storage()
+        try:
+            storage.put(key, audio, "audio/wav")
+            now = datetime.now(timezone.utc)
+            with accounts.connect() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO clips (
+                        id, user_id, kind, storage_key, content_type, byte_size, duration_s,
+                        score, loudness, likeness, loudness_lufs, over_speech_lu, calibrated,
+                        created_at, expires_at
+                    ) VALUES (%s, %s, 'duel', %s, 'audio/wav', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        clip_id, user_id, key, len(audio), result["duration_s"],
+                        score, result["loudness"], result["likeness"], result["loudness_lufs"],
+                        result["over_speech_lu"], result["calibrated"], now, now + timedelta(days=CLIP_DAYS),
+                    ),
+                )
+                conn.commit()
+        except Exception as err:  # a lost recording must never break the duel
+            print(f"Couldn't save duel clip: {err}", file=sys.stderr)
+            storage.delete(key)
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 def list_clips(handler: BaseHTTPRequestHandler) -> dict:

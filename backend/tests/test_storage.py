@@ -89,3 +89,17 @@ def test_supabase_round_trip(monkeypatch):
         store.open("user-1/clip 1.webm")
     with pytest.raises(ValueError):
         store.put("../escape.webm", b"x", "audio/webm")
+
+
+def test_duel_take_wav():
+    import io
+    import wave
+
+    import numpy as np
+
+    import clips
+
+    data = clips._wav(np.array([0.0, 0.5, -2.0], dtype="<f4"), 16000)
+    w = wave.open(io.BytesIO(data))
+    assert (w.getframerate(), w.getnchannels(), w.getsampwidth(), w.getnframes()) == (16000, 1, 2, 3)
+    assert np.frombuffer(w.readframes(3), "<i2").tolist() == [0, 16383, -32767]  # clipped to -1

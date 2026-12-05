@@ -326,7 +326,10 @@ class Handler(BaseHTTPRequestHandler):
             result = score(audio, sr, parse_calibration_or_400(query))
             bark = bark_from_score(result, query.get("position", ["unchecked"])[0])
             # Scoring takes a moment: judge the deadline by when the take arrived.
-            return arena.submit(m[1], pid, int(m[2]), bark, now)
+            view = arena.submit(m[1], pid, int(m[2]), bark, now)
+            if ACCOUNTS and not pid.startswith(GUEST_PREFIX):
+                clips.save_duel_take(pid, audio, sr, result, bark.score)
+            return view
         raise NotFound("Not found")
 
     def _user(self) -> dict | None:

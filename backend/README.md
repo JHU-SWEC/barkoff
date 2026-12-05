@@ -195,6 +195,10 @@ listed at the top of `server.py`; the rules live in `duels.py`:
   The server just passes the offer, answer and ICE messages
   (`/api/duels/<id>/signal`). STUN only, no TURN relay, so on some strict
   networks the faces can't connect and the dogs show instead.
+- **Duel clips.** Signed in, each round's take you send is also saved to your
+  account as a `duel` clip (16-bit WAV, kept 30 days like solo clips), with the
+  round score (0 after a camera foul). Only your own take goes on your account.
+  The upload runs in a background thread so the duel doesn't wait on it.
 - **Testing two players locally** needs two sessions: sign in to two accounts,
   one in a normal window and one in a private window.
 
