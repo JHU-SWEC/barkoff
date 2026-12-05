@@ -4,6 +4,8 @@ Uses the pretrained YAMNet audio classifier (AudioSet, 521 classes) as a
 TFLite model. Likeness mixes two parts (weights in scoring_config.py):
     (a) probability: how sure YAMNet is that it hears a dog
     (b) similarity:  how close the clip's YAMNet embedding is to real dog barks
+and, once an admin has trained and activated one (training.py),
+    (c) trained:     a small model on YAMNet embeddings, fitted to labelled player recordings
 
 Public interface:
     bark_probability(audio, sr) -> float in [0, 1]   final likeness, (a) and (b) mixed
@@ -16,6 +18,7 @@ Public interface:
 import csv
 import shutil
 import ssl
+import threading
 import urllib.request
 import warnings
 from functools import lru_cache
@@ -178,6 +181,10 @@ def _frames(audio: np.ndarray) -> list[np.ndarray]:
     return frames
 
 
+# One interpreter, shared: training (a background thread in training.py) and scoring take turns.
+_interpreter_lock = threading.Lock()
+
+
 def frame_outputs(audio: np.ndarray, sr: int) -> tuple[np.ndarray, np.ndarray]:
     """Run YAMNet on every window.
 
@@ -188,12 +195,14 @@ def frame_outputs(audio: np.ndarray, sr: int) -> tuple[np.ndarray, np.ndarray]:
     out = interp.get_output_details()[0]["index"]
     emb_idx, scale, zero_point = _embedding_tensor()
     scores, embeddings = [], []
-    for frame in _frames(_preprocess(_to_16k(audio, sr))):
-        interp.set_tensor(inp, frame)
-        interp.invoke()
-        scores.append(interp.get_tensor(out)[0].copy())
-        raw = interp.get_tensor(emb_idx).reshape(-1).astype(np.float32)
-        embeddings.append((raw - zero_point) * scale)  # int8 -> real values
+    frames = _frames(_preprocess(_to_16k(audio, sr)))
+    with _interpreter_lock:
+        for frame in frames:
+            interp.set_tensor(inp, frame)
+            interp.invoke()
+            scores.append(interp.get_tensor(out)[0].copy())
+            raw = interp.get_tensor(emb_idx).reshape(-1).astype(np.float32)
+            embeddings.append((raw - zero_point) * scale)  # int8 -> real values
     return np.stack(scores), np.stack(embeddings)
 
 
@@ -266,6 +275,14 @@ def _reference_clips() -> list[Path]:
     ]
 
 
+def settings() -> str:
+    """The framing and preprocessing settings; caches built from YAMNet outputs are keyed by this."""
+    return (
+        f"hop{cfg.HOP_SECONDS}_edge{int(cfg.EDGE_AWARE)}_hp{cfg.HIGHPASS_HZ}"
+        f"_norm{int(cfg.PEAK_NORMALIZE)}_min{cfg.REFERENCE_MIN_DOG_PROB}"
+    )
+
+
 @lru_cache(maxsize=None)
 def reference_embeddings() -> np.ndarray:
     """Unit-length YAMNet embeddings of the dog frames in the reference barks.
@@ -273,11 +290,7 @@ def reference_embeddings() -> np.ndarray:
     Built from ESC-50 on first use (a few seconds) and cached to disk. The
     cache file name includes the settings, so changing them rebuilds it.
     """
-    settings = (
-        f"hop{cfg.HOP_SECONDS}_edge{int(cfg.EDGE_AWARE)}_hp{cfg.HIGHPASS_HZ}"
-        f"_norm{int(cfg.PEAK_NORMALIZE)}_min{cfg.REFERENCE_MIN_DOG_PROB}"
-    )
-    cache = CACHE_DIR / f"ref_esc50_half_{settings}.npy"
+    cache = CACHE_DIR / f"ref_esc50_half_{settings()}.npy"
     if cache.exists():
         return np.load(cache)
 
@@ -301,21 +314,74 @@ def _similarity_per_frame(embeddings: np.ndarray) -> np.ndarray:
     return np.sort(sims, axis=1)[:, -k:].mean(axis=1)
 
 
+# ---------- (c) the trained part (training.py) ----------
+# A logistic regression on the clip's pooled YAMNet embedding, trained by admins on labelled
+# player recordings. None until an admin activates a model; then likeness mixes it in with
+# scoring_config.TRAINED_WEIGHT.
+_head: dict | None = None
+
+
+def set_head(head: dict | None) -> None:
+    """{"mean", "std", "w", "b"} from training.py, or None to score with (a) and (b) only."""
+    global _head
+    _head = head
+
+
+def pooled(embeddings: np.ndarray) -> np.ndarray:
+    """One vector per clip: mean and max of the frame embeddings (the max keeps a short bark from being diluted)."""
+    return np.concatenate([embeddings.mean(axis=0), embeddings.max(axis=0)])
+
+
+def head_probability(head: dict, features: np.ndarray) -> np.ndarray:
+    """The trained model's bark probability for pooled features, shape (n, 2048) or (2048,)."""
+    z = ((features - head["mean"]) / head["std"]) @ head["w"] + head["b"]
+    return 1 / (1 + np.exp(-z))
+
+
+def mix(base: float, trained: float | None) -> float:
+    """Final likeness: the pretrained mix, blended with the trained model when there is one."""
+    if trained is None:
+        return base
+    return (1 - cfg.TRAINED_WEIGHT) * base + cfg.TRAINED_WEIGHT * float(trained)
+
+
 def likeness_parts(audio: np.ndarray, sr: int) -> dict:
     """Both parts of likeness, before and after strictness, plus the mix."""
     scores, embeddings = frame_outputs(audio, sr)
+    return _parts(scores, embeddings)
+
+
+def _parts(scores: np.ndarray, embeddings: np.ndarray) -> dict:
     raw_p = _best_stretch(_dog_prob(scores))
     raw_s = _best_stretch(_similarity_per_frame(embeddings))
     p = _rescale(raw_p, cfg.PROBABILITY_FLOOR, cfg.PROBABILITY_CEILING)
     s = _rescale(raw_s, cfg.SIMILARITY_FLOOR, cfg.SIMILARITY_CEILING)
-    total = cfg.PROBABILITY_WEIGHT + cfg.SIMILARITY_WEIGHT
+    base = base_likeness(raw_p, raw_s)
+    head = _head
+    trained = float(head_probability(head, pooled(embeddings))) if head else None
     return {
         "raw_probability": raw_p,
         "raw_similarity": raw_s,
         "probability": p,
         "similarity": s,
-        "likeness": (cfg.PROBABILITY_WEIGHT * p + cfg.SIMILARITY_WEIGHT * s) / total,
+        "base": base,
+        "trained": trained,
+        "likeness": mix(base, trained),
     }
+
+
+def base_likeness(raw_p: float, raw_s: float) -> float:
+    """The (a)+(b) mix from the two raw values, with the current strictness and weights."""
+    p = _rescale(raw_p, cfg.PROBABILITY_FLOOR, cfg.PROBABILITY_CEILING)
+    s = _rescale(raw_s, cfg.SIMILARITY_FLOOR, cfg.SIMILARITY_CEILING)
+    return (cfg.PROBABILITY_WEIGHT * p + cfg.SIMILARITY_WEIGHT * s) / (cfg.PROBABILITY_WEIGHT + cfg.SIMILARITY_WEIGHT)
+
+
+def clip_features(audio: np.ndarray, sr: int) -> np.ndarray:
+    """What training needs from a clip: the pooled embedding, then raw (a) and raw (b). Shape (2050,)."""
+    scores, embeddings = frame_outputs(audio, sr)
+    parts = _parts(scores, embeddings)
+    return np.concatenate([pooled(embeddings), [parts["raw_probability"], parts["raw_similarity"]]])
 
 
 def bark_probability(audio: np.ndarray, sr: int) -> float:

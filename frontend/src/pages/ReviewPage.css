@@ -66,3 +66,24 @@
   margin: 0;
   font-size: 14px;
 }
+
+.review-models {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.review-models th,
+.review-models td {
+  text-align: left;
+  padding: 6px 8px 6px 0;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.review-card {
+  overflow-x: auto;
+}
+
+.review-card + .review-card {
+  margin-top: var(--gap);
+}

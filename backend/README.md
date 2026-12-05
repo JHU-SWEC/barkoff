@@ -20,6 +20,8 @@
 | `db/007_friends.sql` | Migration: unique `users.username` (backfilled) and the `friendships` table |
 | `db/008_clip_reviews.sql` | Migration: `clips.manual_score` and `reviewed_at` for the admin Review page |
 | `db/009_clip_labels.sql` | Migration: `clips.label` (bark, not_bark, unusable) for the admin Review page |
+| `db/010_training.sql` | Migration: `clip_features` and `likeness_models` for likeness training |
+| `training.py` | Trains the likeness model on the Review page's labels (admins), with player recordings weighted up |
 | `export_clips.py` | Downloads the labelled clips and a `labels.csv` as a training set |
 | `duels.py` | Ranked duels: players, best-of-three rounds on the server clock, Elo at the end |
 | `friends.py` | Friend requests by username or email, accept, remove, and quick-add suggestions ranked by mutual friends (`/api/friends`) |
@@ -112,7 +114,30 @@ checks the email on the server, so the link being hidden is not the only guard.
 Sign-up doesn't verify emails, so only list an address whose account already
 exists (or that signs in with Google).
 
-To train on the labels, export them with the same environment as the server:
+### Training the likeness model
+
+The **Likeness model** card under the reviewer trains on your labels
+(`training.py`). YAMNet stays frozen. A small logistic regression learns from
+each clip's pooled YAMNet embedding, and once switched on, likeness becomes
+`(1 - TRAINED_WEIGHT) × the pretrained mix + TRAINED_WEIGHT × the model`
+(`scoring_config.py`, 0.5).
+
+- **Data:** player clips labelled Bark (target 1) or Not a bark (target 0), or
+  the "how dog-like" slider value when you set one. Unusable clips are left out.
+  The benchmark's real dogs and household sounds are added so the model keeps
+  knowing those.
+- **Weighting:** each player recording counts `HUMAN_CLIP_WEIGHT` (5) times as
+  much as a benchmark clip.
+- **Check before use:** each run holds out 20% of the player clips and shows how
+  often the current likeness and the new one pass the gate exactly when your
+  label says bark. A new model starts off; press **Use** on one that does
+  better, or **Switch off** to go back.
+- Needs at least 5 labelled barks and 5 not-barks. Each clip goes through YAMNet
+  once (cached in `clip_features`), so later runs take seconds. Models are kept in
+  `likeness_models`, so the active one survives redeploys. Changing the framing
+  or reference settings marks old models Outdated.
+
+To use the labels elsewhere, export them with the same environment as the server:
 
 ```bash
 python export_clips.py out/          # labelled clips: out/<label>/<id>.<ext> and out/labels.csv

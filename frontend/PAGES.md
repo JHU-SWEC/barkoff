@@ -33,7 +33,7 @@ The site opens on Home. Sign in lives in the top bar and on Profile. A scored So
 | `/results` | Results | Partly real | `?mode=solo`: the latest scored take, its breakdown, personal best, and replay when the clip was uploaded. From a finished duel: its real rounds. Otherwise: sample duel | Loading a past duel by id |
 | `/profile` | Profile | Partly real | Mic check, display name, @username, your dog, Elo and record, friends (quick add from up to 10 suggested players ranked by mutual friends, add by @username or email, accept, remove), recent ranked duels, saved bark replays when signed in | Opening a past duel's rounds |
 | `/leaderboard` | Leaderboard | **Real** | Live rankings from the `leaderboard` table | Elo changes from ranked duels |
-| `/review` | Review | **Real** | Admins only (server `ADMIN_EMAILS`): step through every player's stored clips (solo and duel), listen, label each as bark, not a bark or unusable (keys 1 to 3), optionally with the score it should get; `backend/export_clips.py` downloads the labelled set | Training the likeness model on the labels |
+| `/review` | Review | **Real** | Admins only (server `ADMIN_EMAILS`): step through every player's stored clips (solo and duel), listen, label each as bark, not a bark or unusable (keys 1 to 3), optionally with how dog-like it sounds; the Likeness model card trains a model on the labels (player clips weighted 5×), shows held-out results, and switches it on or off; `backend/export_clips.py` downloads the labelled set | Retraining automatically as labels come in |
 
 Anything else redirects to Home. Sample content lives in `src/sampleData.ts`, and every stub says so on the page. As a real API lands, delete its export and the compiler will point at each place to replace.
 
