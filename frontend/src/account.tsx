@@ -12,6 +12,8 @@ export interface Account {
   wins: number
   losses: number
   bestSoloScore: number | null
+  /** Listed in the server's ADMIN_EMAILS: can open the clip Review page. */
+  admin: boolean
 }
 
 const UNREACHABLE = 'The server isn’t reachable. Start it with python backend/server.py.'

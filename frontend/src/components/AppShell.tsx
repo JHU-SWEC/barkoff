@@ -65,7 +65,7 @@ export function AppShell() {
             Bark Off
           </Link>
           <nav className="nav" aria-label="Main">
-            {NAV_LINKS.map(({ to, label }) => (
+            {(account?.admin ? [...NAV_LINKS, { to: '/review', label: 'Review' }] : NAV_LINKS).map(({ to, label }) => (
               <NavLink key={to} to={to} end={to === '/'}>
                 {label}
               </NavLink>

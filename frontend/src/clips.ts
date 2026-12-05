@@ -68,3 +68,37 @@ export async function listClips(kind: 'solo' | 'duel' = 'solo', limit = 10): Pro
   if (!res.ok) throw new Error(payload?.error ?? UNREACHABLE)
   return (payload?.clips as Clip[] | undefined) ?? []
 }
+
+// Admin review (accounts in the server's ADMIN_EMAILS): every player's solo clips with a manual score.
+
+export interface ReviewClip extends Clip {
+  username: string
+  displayName: string
+  /** 0 to 1, what the take should have scored; null until reviewed. */
+  manualScore: number | null
+  reviewedAt: string | null
+}
+
+async function adminCall<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new Error(UNREACHABLE)
+  }
+  const payload = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(payload?.error ?? UNREACHABLE)
+  return payload as T
+}
+
+export const listReviewClips = () =>
+  adminCall<{ clips: ReviewClip[] }>('GET', '/api/admin/clips').then((p) => p.clips)
+
+export const saveReview = (id: string, manualScore: number | null) =>
+  adminCall<{ manualScore: number | null; reviewedAt: string | null }>('PATCH', `/api/admin/clips/${id}`, {
+    manualScore,
+  })

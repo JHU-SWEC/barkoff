@@ -18,5 +18,7 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
+      - key: ADMIN_EMAILS # comma-separated emails that get the clip Review page
+        sync: false
       - key: CLIP_STORAGE
         value: supabase

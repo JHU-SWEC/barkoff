@@ -18,6 +18,7 @@
 | `db/005_rls.sql` | Migration: row level security on every table, so Supabase's public Data API can't read them |
 | `db/006_oauth.sql` | Migration: `users.supabase_user_id` for Google/Apple sign-in |
 | `db/007_friends.sql` | Migration: unique `users.username` (backfilled) and the `friendships` table |
+| `db/008_clip_reviews.sql` | Migration: `clips.manual_score` and `reviewed_at` for the admin Review page |
 | `duels.py` | Ranked duels: players, best-of-three rounds on the server clock, Elo at the end |
 | `friends.py` | Friend requests by username or email, accept, remove, and quick-add suggestions ranked by mutual friends (`/api/friends`) |
 | `matches.py` | Saves a finished ranked duel (match, rounds, both players' Elo and record) and serves `GET /api/matches` |
@@ -95,6 +96,17 @@ Setup, in the Supabase dashboard:
 The frontend reads `VITE_SUPABASE_URL` from `frontend/.env`. That file is committed
 because the value is public. The server uses its existing `SUPABASE_URL` and
 `SUPABASE_SERVICE_ROLE_KEY`.
+
+## Reviewing clips (admins)
+
+Accounts whose email is in `ADMIN_EMAILS` (comma separated, set on the server)
+get a **Review** link in the nav. It steps through every player's stored solo
+clips, newest first, plays each one and saves a manual score from 0 to 1 in
+`clips.manual_score`. Every admin route (`/api/admin/clips`) checks the email
+on the server, so the link being hidden is not the only guard.
+
+Sign-up doesn't verify emails, so only list an address whose account already
+exists (or that signs in with Google).
 
 ## Score a take
 

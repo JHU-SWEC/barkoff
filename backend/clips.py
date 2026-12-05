@@ -298,6 +298,101 @@ def _owned_clip(user_id: str, clip_id: str) -> tuple:
     return row
 
 
+# Admin review: every stored solo clip, from every player, with a manual score.
+
+
+def _require_admin(handler: BaseHTTPRequestHandler) -> dict:
+    user = accounts.require_user(accounts.session_token(handler))
+    if not accounts.is_admin(user["email"]):
+        raise ClipError(403, "Admins only.")
+    return user
+
+
+def admin_list() -> dict:
+    """shortcut: returns every solo clip in one response; page it if there are many thousands."""
+    with accounts.connect() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT {", ".join("c." + col.strip() for col in _CLIP_COLUMNS.split(","))},
+                   c.manual_score, c.reviewed_at, u.username, u.display_name
+            FROM clips c JOIN users u ON u.id = c.user_id
+            WHERE c.kind = 'solo'
+            ORDER BY c.created_at DESC
+            """
+        ).fetchall()
+    out = []
+    for row in rows:
+        clip = _public_clip(row[:16])
+        manual, reviewed_at, username, display_name = row[16:]
+        clip.update(
+            audioUrl=f"/api/admin/clips/{clip['id']}/audio",
+            manualScore=manual,
+            reviewedAt=reviewed_at.isoformat() if reviewed_at else None,
+            username=username,
+            displayName=display_name,
+        )
+        out.append(clip)
+    return {"clips": out}
+
+
+def admin_audio(clip_id: str) -> tuple[bytes, str]:
+    if not _UUID.fullmatch(clip_id):
+        raise ClipError(404, "Clip not found.")
+    with accounts.connect() as conn:
+        row = conn.execute("SELECT storage_key FROM clips WHERE id = %s", (clip_id,)).fetchone()
+    if row is None:
+        raise ClipError(404, "Clip not found.")
+    try:
+        return get_storage().open(row[0])
+    except FileNotFoundError as err:
+        raise ClipError(404, "Audio file is missing from storage.") from err
+
+
+def admin_review(clip_id: str, body: dict) -> dict:
+    """{"manualScore": 0..1} sets the score, {"manualScore": null} clears it."""
+    if not _UUID.fullmatch(clip_id):
+        raise ClipError(404, "Clip not found.")
+    score = body.get("manualScore")
+    if score is not None:
+        if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1:
+            raise ClipError(400, "manualScore must be a number from 0 to 1, or null.")
+        score = float(score)
+    with accounts.connect() as conn:
+        row = conn.execute(
+            """
+            UPDATE clips SET manual_score = %s, reviewed_at = CASE WHEN %s::real IS NULL THEN NULL ELSE now() END
+            WHERE id = %s RETURNING manual_score, reviewed_at
+            """,
+            (score, score, clip_id),
+        ).fetchone()
+        conn.commit()
+    if row is None:
+        raise ClipError(404, "Clip not found.")
+    return {"manualScore": row[0], "reviewedAt": row[1].isoformat() if row[1] else None}
+
+
+def handle_admin(handler: BaseHTTPRequestHandler, method: str) -> None:
+    """GET /api/admin/clips, GET /api/admin/clips/<id>/audio, PATCH /api/admin/clips/<id> {"manualScore"}."""
+    path = urlparse(handler.path).path
+    try:
+        _require_admin(handler)
+        audio = re.fullmatch(r"/api/admin/clips/([^/]+)/audio", path)
+        one = re.fullmatch(r"/api/admin/clips/([^/]+)", path)
+        if method == "GET" and path == "/api/admin/clips":
+            handler._send_json(200, admin_list())
+        elif method == "GET" and audio:
+            data, content_type = admin_audio(audio.group(1))
+            handler._send_bytes(200, data, content_type)
+        elif method == "PATCH" and one:
+            handler._send_json(200, admin_review(one.group(1), accounts._read_json(handler)))
+        else:
+            handler._send_json(404, {"error": "Not found"})
+    except (ClipError, accounts.AccountError) as err:
+        handler._send_json(err.status, {"error": err.message})
+    except Exception as err:
+        handler._send_json(500, {"error": str(err)})
+
+
 def handle(handler: BaseHTTPRequestHandler, method: str) -> None:
     """Dispatch clip routes. Audio responses use handler._send_bytes."""
     path = urlparse(handler.path).path

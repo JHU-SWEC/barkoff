@@ -134,6 +134,7 @@ def _user_json(row: tuple) -> dict:
         "wins": wins,
         "losses": losses,
         "bestSoloScore": None,
+        "admin": is_admin(email),
     }
 
 
@@ -416,6 +417,12 @@ def current_user(token: str | None) -> dict | None:
     account = _user_json(row[:-1])
     account["bestSoloScore"] = row[-1]
     return account
+
+
+def is_admin(email: str) -> bool:
+    """Admins are listed by email in ADMIN_EMAILS (comma separated). They can review every solo clip."""
+    admins = {e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()}
+    return email.lower() in admins
 
 
 def logout(token: str | None) -> None:

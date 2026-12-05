@@ -28,6 +28,7 @@ const router = createBrowserRouter([
           { path: 'results', element: <ResultsPage /> },
           { path: 'profile', element: <ProfilePage /> },
           { path: 'leaderboard', element: <LeaderboardPage /> },
+          { path: 'review', lazy: async () => ({ Component: (await import('./pages/ReviewPage')).default }) },
           { path: '*', element: <Navigate to="/" replace /> },
         ],
       },

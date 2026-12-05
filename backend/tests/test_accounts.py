@@ -90,3 +90,11 @@ def test_names_and_new_emails_are_checked_for_profanity():
         accounts._clean_new_email("fuck.you@example.com")
     assert accounts._clean_email("fuck.you@example.com")  # existing accounts can still sign in
     assert accounts._oauth_name(_oauth_user(user_metadata={"full_name": "F U C K"})).startswith("Player ")
+
+
+def test_is_admin(monkeypatch):
+    monkeypatch.setenv("ADMIN_EMAILS", " Boss@Example.com, other@example.com ")
+    assert accounts.is_admin("boss@example.com")
+    assert not accounts.is_admin("player@example.com")
+    monkeypatch.delenv("ADMIN_EMAILS")
+    assert not accounts.is_admin("boss@example.com")
