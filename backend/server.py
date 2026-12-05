@@ -29,9 +29,9 @@ Clips (clips.py, signed in):
     GET    /api/clips, /api/clips/<id>, /api/clips/<id>/audio
 
 Clip review (clips.py, accounts in ADMIN_EMAILS only):
-    GET    /api/admin/clips                every solo clip, newest first
+    GET    /api/admin/clips                every clip (solo and duel), newest first
     GET    /api/admin/clips/<id>/audio
-    PATCH  /api/admin/clips/<id>           {"manualScore": 0..1 or null}
+    PATCH  /api/admin/clips/<id>           {"label": bark|not_bark|unusable|null, "manualScore": 0..1|null}
 
 GET /api/leaderboard?limit=50   accounts by Elo (leaderboard.py, public)
 
@@ -326,7 +326,10 @@ class Handler(BaseHTTPRequestHandler):
             result = score(audio, sr, parse_calibration_or_400(query))
             bark = bark_from_score(result, query.get("position", ["unchecked"])[0])
             # Scoring takes a moment: judge the deadline by when the take arrived.
-            return arena.submit(m[1], pid, int(m[2]), bark, now)
+            view = arena.submit(m[1], pid, int(m[2]), bark, now)
+            if ACCOUNTS and not pid.startswith(GUEST_PREFIX):
+                clips.save_duel_take(pid, audio, sr, result, bark.score)
+            return view
         raise NotFound("Not found")
 
     def _user(self) -> dict | None:

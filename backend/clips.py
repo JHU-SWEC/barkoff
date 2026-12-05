@@ -7,15 +7,21 @@ an account; guests keep scores in the browser only.
 
 from __future__ import annotations
 
+import io
 import json
 import re
+import sys
+import threading
 import uuid
+import wave
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
 import accounts
 import leaderboard as lb
+import numpy as np
+
 from storage import get_storage
 
 CLIP_DAYS = 30
@@ -234,6 +240,52 @@ def create_clip(handler: BaseHTTPRequestHandler) -> dict:
     return _public_clip(row)
 
 
+def _wav(samples: np.ndarray, sr: int) -> bytes:
+    """Float samples (-1..1) as a 16-bit mono WAV."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(sr)
+        out.writeframes((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
+    return buf.getvalue()
+
+
+def save_duel_take(user_id: str, samples: np.ndarray, sr: int, result: dict, score: float) -> None:
+    """Keep a duel round's take on the player's account (kind 'duel'), in the background so the
+    upload doesn't hold up the single-threaded server. score is the round score (0 after a foul)."""
+
+    def run() -> None:
+        clip_id = uuid.uuid4()
+        key = f"{user_id}/{clip_id}.wav"
+        audio = _wav(samples, sr)
+        storage = get_storage()
+        try:
+            storage.put(key, audio, "audio/wav")
+            now = datetime.now(timezone.utc)
+            with accounts.connect() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO clips (
+                        id, user_id, kind, storage_key, content_type, byte_size, duration_s,
+                        score, loudness, likeness, loudness_lufs, over_speech_lu, calibrated,
+                        created_at, expires_at
+                    ) VALUES (%s, %s, 'duel', %s, 'audio/wav', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        clip_id, user_id, key, len(audio), result["duration_s"],
+                        score, result["loudness"], result["likeness"], result["loudness_lufs"],
+                        result["over_speech_lu"], result["calibrated"], now, now + timedelta(days=CLIP_DAYS),
+                    ),
+                )
+                conn.commit()
+        except Exception as err:  # a lost recording must never break the duel
+            print(f"Couldn't save duel clip: {err}", file=sys.stderr)
+            storage.delete(key)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
 def list_clips(handler: BaseHTTPRequestHandler) -> dict:
     user = accounts.require_user(accounts.session_token(handler))
     query = parse_qs(urlparse(handler.path).query)
@@ -308,24 +360,28 @@ def _require_admin(handler: BaseHTTPRequestHandler) -> dict:
     return user
 
 
+# What a reviewer says a clip is. Training data for the likeness model (export_clips.py).
+LABELS = ("bark", "not_bark", "unusable")
+
+
 def admin_list() -> dict:
-    """shortcut: returns every solo clip in one response; page it if there are many thousands."""
+    """shortcut: returns every clip (solo and duel) in one response; page it if there are many thousands."""
     with accounts.connect() as conn:
         rows = conn.execute(
             f"""
             SELECT {", ".join("c." + col.strip() for col in _CLIP_COLUMNS.split(","))},
-                   c.manual_score, c.reviewed_at, u.username, u.display_name
+                   c.manual_score, c.reviewed_at, u.username, u.display_name, c.label
             FROM clips c JOIN users u ON u.id = c.user_id
-            WHERE c.kind = 'solo'
             ORDER BY c.created_at DESC
             """
         ).fetchall()
     out = []
     for row in rows:
         clip = _public_clip(row[:16])
-        manual, reviewed_at, username, display_name = row[16:]
+        manual, reviewed_at, username, display_name, label = row[16:]
         clip.update(
             audioUrl=f"/api/admin/clips/{clip['id']}/audio",
+            label=label,
             manualScore=manual,
             reviewedAt=reviewed_at.isoformat() if reviewed_at else None,
             username=username,
@@ -349,9 +405,12 @@ def admin_audio(clip_id: str) -> tuple[bytes, str]:
 
 
 def admin_review(clip_id: str, body: dict) -> dict:
-    """{"manualScore": 0..1} sets the score, {"manualScore": null} clears it."""
+    """{"label": one of LABELS or null, "manualScore": 0..1 or null} replaces both; both null clears the review."""
     if not _UUID.fullmatch(clip_id):
         raise ClipError(404, "Clip not found.")
+    label = body.get("label")
+    if label is not None and label not in LABELS:
+        raise ClipError(400, f"label must be one of {', '.join(LABELS)}, or null.")
     score = body.get("manualScore")
     if score is not None:
         if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1:
@@ -360,19 +419,20 @@ def admin_review(clip_id: str, body: dict) -> dict:
     with accounts.connect() as conn:
         row = conn.execute(
             """
-            UPDATE clips SET manual_score = %s, reviewed_at = CASE WHEN %s::real IS NULL THEN NULL ELSE now() END
-            WHERE id = %s RETURNING manual_score, reviewed_at
+            UPDATE clips SET label = %(label)s, manual_score = %(score)s,
+                reviewed_at = CASE WHEN %(label)s::text IS NULL AND %(score)s::real IS NULL THEN NULL ELSE now() END
+            WHERE id = %(id)s RETURNING label, manual_score, reviewed_at
             """,
-            (score, score, clip_id),
+            {"label": label, "score": score, "id": clip_id},
         ).fetchone()
         conn.commit()
     if row is None:
         raise ClipError(404, "Clip not found.")
-    return {"manualScore": row[0], "reviewedAt": row[1].isoformat() if row[1] else None}
+    return {"label": row[0], "manualScore": row[1], "reviewedAt": row[2].isoformat() if row[2] else None}
 
 
 def handle_admin(handler: BaseHTTPRequestHandler, method: str) -> None:
-    """GET /api/admin/clips, GET /api/admin/clips/<id>/audio, PATCH /api/admin/clips/<id> {"manualScore"}."""
+    """GET /api/admin/clips, GET /api/admin/clips/<id>/audio, PATCH /api/admin/clips/<id> {"label", "manualScore"}."""
     path = urlparse(handler.path).path
     try:
         _require_admin(handler)

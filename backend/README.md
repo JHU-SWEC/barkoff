@@ -19,6 +19,8 @@
 | `db/006_oauth.sql` | Migration: `users.supabase_user_id` for Google/Apple sign-in |
 | `db/007_friends.sql` | Migration: unique `users.username` (backfilled) and the `friendships` table |
 | `db/008_clip_reviews.sql` | Migration: `clips.manual_score` and `reviewed_at` for the admin Review page |
+| `db/009_clip_labels.sql` | Migration: `clips.label` (bark, not_bark, unusable) for the admin Review page |
+| `export_clips.py` | Downloads the labelled clips and a `labels.csv` as a training set |
 | `duels.py` | Ranked duels: players, best-of-three rounds on the server clock, Elo at the end |
 | `friends.py` | Friend requests by username or email, accept, remove, and quick-add suggestions ranked by mutual friends (`/api/friends`) |
 | `matches.py` | Saves a finished ranked duel (match, rounds, both players' Elo and record) and serves `GET /api/matches` |
@@ -100,13 +102,22 @@ because the value is public. The server uses its existing `SUPABASE_URL` and
 ## Reviewing clips (admins)
 
 Accounts whose email is in `ADMIN_EMAILS` (comma separated, set on the server)
-get a **Review** link in the nav. It steps through every player's stored solo
-clips, newest first, plays each one and saves a manual score from 0 to 1 in
-`clips.manual_score`. Every admin route (`/api/admin/clips`) checks the email
-on the server, so the link being hidden is not the only guard.
+get a **Review** link in the nav. It steps through every player's stored clips,
+solo and duel, newest first, and plays each one. Label it **Bark**, **Not a bark**
+(a human sound that isn't a bark) or **Unusable** (silence, noise, broken),
+with keys 1 to 3 to go fast. Optionally set the score it should have got
+(`clips.label`, `clips.manual_score`). Every admin route (`/api/admin/clips`)
+checks the email on the server, so the link being hidden is not the only guard.
 
 Sign-up doesn't verify emails, so only list an address whose account already
 exists (or that signs in with Google).
+
+To train on the labels, export them with the same environment as the server:
+
+```bash
+python export_clips.py out/          # labelled clips: out/<label>/<id>.<ext> and out/labels.csv
+python export_clips.py out/ --all    # every clip, unlabelled ones in out/unlabelled/
+```
 
 ## Score a take
 
@@ -195,6 +206,10 @@ listed at the top of `server.py`; the rules live in `duels.py`:
   The server just passes the offer, answer and ICE messages
   (`/api/duels/<id>/signal`). STUN only, no TURN relay, so on some strict
   networks the faces can't connect and the dogs show instead.
+- **Duel clips.** Signed in, each round's take you send is also saved to your
+  account as a `duel` clip (16-bit WAV, kept 30 days like solo clips), with the
+  round score (0 after a camera foul). Only your own take goes on your account.
+  The upload runs in a background thread so the duel doesn't wait on it.
 - **Testing two players locally** needs two sessions: sign in to two accounts,
   one in a normal window and one in a private window.
 

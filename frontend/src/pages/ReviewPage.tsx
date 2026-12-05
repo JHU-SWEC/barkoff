@@ -1,22 +1,27 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router'
 import { useAccount } from '../account'
-import { listReviewClips, saveReview, type ReviewClip } from '../clips'
+import { LABELS, listReviewClips, saveReview, type Label, type ReviewClip } from '../clips'
 import { PageHeader } from '../components/PageHeader'
 import './ReviewPage.css'
 
-// Admins only (server ADMIN_EMAILS): step through every player's stored solo clips,
-// listen, and record what each one should have scored. The server checks admin on every call.
+type Kind = 'all' | 'solo' | 'duel'
+
+// Admins only (server ADMIN_EMAILS): step through every player's stored clips, listen, and label
+// each one for training (backend/export_clips.py), optionally with the score it should have got.
+// The server checks admin on every call.
 export default function ReviewPage() {
   const { account, ready } = useAccount()
   const [clips, setClips] = useState<ReviewClip[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [unreviewedOnly, setUnreviewedOnly] = useState(true)
+  const [unlabelledOnly, setUnlabelledOnly] = useState(true)
+  const [kind, setKind] = useState<Kind>('all')
   const [index, setIndex] = useState(0)
   // The slider's value for one clip; another clip starts at its saved score, or at the automatic one.
   const [edit, setEdit] = useState<{ id: string; value: number } | null>(null)
   const [now] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
+  const audioRef = useRef<HTMLAudioElement>(null)
 
   useEffect(() => {
     if (!account?.admin) return
@@ -25,24 +30,22 @@ export default function ReviewPage() {
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not load clips.'))
   }, [account?.admin])
 
-  const queue = (clips ?? []).filter((c) => !unreviewedOnly || c.manualScore == null)
+  const queue = (clips ?? []).filter((c) => (kind === 'all' || c.kind === kind) && (!unlabelledOnly || c.label == null))
   const at = Math.min(index, Math.max(queue.length - 1, 0))
   const clip = queue[at] as ReviewClip | undefined
   const draft = clip && edit?.id === clip.id ? edit.value : (clip?.manualScore ?? Math.round((clip?.score ?? 0) * 20) / 20)
+  const scored = clip != null && (edit?.id === clip.id || clip.manualScore != null)
 
-  if (!ready) return <p className="quiet">Loading…</p>
-  if (!account) return <Navigate to="/login" replace />
-  if (!account.admin) return <Navigate to="/" replace />
-
-  async function save(score: number | null) {
-    if (!clip) return
+  async function save(label: Label | null) {
+    if (!clip || busy) return
     setBusy(true)
     setError(null)
     try {
-      const saved = await saveReview(clip.id, score)
+      // The score is only saved once you've moved the slider (or saved one before).
+      const saved = await saveReview(clip.id, label, label && scored ? draft : null)
       setClips((all) => all!.map((c) => (c.id === clip.id ? { ...c, ...saved } : c)))
-      // In "unreviewed only" the saved clip drops out, so the same index is already the next one.
-      if (!unreviewedOnly || score == null) setIndex(at + 1)
+      // With "unlabelled only" the labelled clip drops out, so the same index is already the next one.
+      if (!unlabelledOnly || label == null) setIndex(at + 1)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save.')
     } finally {
@@ -50,13 +53,39 @@ export default function ReviewPage() {
     }
   }
 
-  const reviewed = (clips ?? []).filter((c) => c.manualScore != null).length
+  // Keys 1-3 label and move on, R replays, arrows step through.
+  const keys = useRef<{ save: typeof save; step: (by: number) => void } | null>(null)
+  useEffect(() => {
+    keys.current = { save, step: (by) => setIndex(Math.min(Math.max(at + by, 0), Math.max(queue.length - 1, 0))) }
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).matches('input, select, textarea')) return
+      const label = LABELS[Number(e.key) - 1]
+      if (!keys.current) return
+      if (label) void keys.current.save(label.value)
+      else if (e.key === 'r' && audioRef.current) {
+        audioRef.current.currentTime = 0
+        void audioRef.current.play()
+      } else if (e.key === 'ArrowRight') keys.current.step(1)
+      else if (e.key === 'ArrowLeft') keys.current.step(-1)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  if (!ready) return <p className="quiet">Loading…</p>
+  if (!account) return <Navigate to="/login" replace />
+  if (!account.admin) return <Navigate to="/" replace />
+
+  const labelled = (clips ?? []).filter((c) => c.label != null).length
 
   return (
     <>
       <PageHeader kicker="Admin" title="Review">
         <p className="subline">
-          Every stored solo clip, newest first. Listen and set the score it should have got (0 to 1).
+          Every player’s recordings, solo and duel, newest first. Label each one to build a training set; export it
+          with <code>python backend/export_clips.py out/</code>.
         </p>
       </PageHeader>
 
@@ -71,30 +100,45 @@ export default function ReviewPage() {
         <section className="card review-card" aria-live="polite">
           <div className="review-bar">
             <span className="quiet">
-              {reviewed} of {clips.length} reviewed
+              {labelled} of {clips.length} labelled
             </span>
+            <label className="review-toggle">
+              Show
+              <select
+                value={kind}
+                onChange={(e) => {
+                  setKind(e.target.value as Kind)
+                  setIndex(0)
+                }}
+              >
+                <option value="all">All clips</option>
+                <option value="solo">Solo</option>
+                <option value="duel">Duel</option>
+              </select>
+            </label>
             <label className="review-toggle">
               <input
                 type="checkbox"
-                checked={unreviewedOnly}
+                checked={unlabelledOnly}
                 onChange={(e) => {
-                  setUnreviewedOnly(e.target.checked)
+                  setUnlabelledOnly(e.target.checked)
                   setIndex(0)
                 }}
               />
-              Unreviewed only
+              Unlabelled only
             </label>
           </div>
 
           {!clip ? (
-            <p className="quiet">{unreviewedOnly ? 'All clips reviewed.' : 'No solo clips stored yet.'}</p>
+            <p className="quiet">{unlabelledOnly && clips.length ? 'Everything here is labelled.' : 'No clips stored yet.'}</p>
           ) : (
             <>
               <h2>
                 Clip {at + 1} of {queue.length}
               </h2>
               <p className="quiet">
-                {clip.displayName} (@{clip.username}) · {new Date(clip.createdAt).toLocaleString()}
+                {clip.kind === 'duel' ? 'Duel' : 'Solo'} · {clip.displayName} (@{clip.username}) ·{' '}
+                {new Date(clip.createdAt).toLocaleString()}
                 {Date.parse(clip.expiresAt) < now ? ' · expired' : ''}
               </p>
               <dl className="review-stats">
@@ -111,16 +155,30 @@ export default function ReviewPage() {
                   <dd className="num">{clip.likeness.toFixed(2)}</dd>
                 </div>
                 <div>
-                  <dt>Your score</dt>
-                  <dd className="num">{clip.manualScore != null ? clip.manualScore.toFixed(2) : '—'}</dd>
+                  <dt>Label</dt>
+                  <dd>{LABELS.find((l) => l.value === clip.label)?.name ?? '—'}</dd>
                 </div>
               </dl>
-              <audio key={clip.id} controls autoPlay preload="auto" src={clip.audioUrl}>
+              <audio ref={audioRef} key={clip.id} controls autoPlay preload="auto" src={clip.audioUrl}>
                 Your browser can’t play this recording.
               </audio>
+              <div className="review-labels" role="group" aria-label="Label">
+                {LABELS.map((l, i) => (
+                  <button
+                    key={l.value}
+                    className={`button ${clip.label === l.value ? 'button-primary' : 'button-secondary'}`}
+                    type="button"
+                    disabled={busy}
+                    title={l.hint}
+                    onClick={() => save(l.value)}
+                  >
+                    <kbd>{i + 1}</kbd> {l.name}
+                  </button>
+                ))}
+              </div>
               <label className="review-slider">
                 <span>
-                  Score <span className="num">{draft.toFixed(2)}</span>
+                  Score it should get (optional) <span className="num">{scored ? draft.toFixed(2) : '—'}</span>
                 </span>
                 <input
                   type="range"
@@ -135,9 +193,6 @@ export default function ReviewPage() {
                 <button className="button button-secondary" type="button" disabled={at === 0} onClick={() => setIndex(at - 1)}>
                   Previous
                 </button>
-                <button className="button button-primary" type="button" disabled={busy} onClick={() => save(draft)}>
-                  Save and next
-                </button>
                 <button
                   className="button button-secondary"
                   type="button"
@@ -146,12 +201,16 @@ export default function ReviewPage() {
                 >
                   Skip
                 </button>
-                {clip.manualScore != null && (
+                {(clip.label != null || clip.manualScore != null) && (
                   <button className="button button-secondary" type="button" disabled={busy} onClick={() => save(null)}>
-                    Clear score
+                    Clear
                   </button>
                 )}
               </div>
+              <p className="quiet review-keys">
+                Keys: <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> label and go to the next clip, <kbd>R</kbd> replays,{' '}
+                <kbd>←</kbd> <kbd>→</kbd> step through.
+              </p>
             </>
           )}
         </section>
