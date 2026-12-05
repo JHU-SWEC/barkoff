@@ -46,3 +46,23 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.review-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.review-card kbd {
+  font-family: inherit;
+  font-size: 0.85em;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  opacity: 0.8;
+}
+
+.review-keys {
+  margin: 0;
+  font-size: 14px;
+}

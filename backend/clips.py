@@ -360,24 +360,28 @@ def _require_admin(handler: BaseHTTPRequestHandler) -> dict:
     return user
 
 
+# What a reviewer says a clip is. Training data for the likeness model (export_clips.py).
+LABELS = ("bark", "not_bark", "unusable")
+
+
 def admin_list() -> dict:
-    """shortcut: returns every solo clip in one response; page it if there are many thousands."""
+    """shortcut: returns every clip (solo and duel) in one response; page it if there are many thousands."""
     with accounts.connect() as conn:
         rows = conn.execute(
             f"""
             SELECT {", ".join("c." + col.strip() for col in _CLIP_COLUMNS.split(","))},
-                   c.manual_score, c.reviewed_at, u.username, u.display_name
+                   c.manual_score, c.reviewed_at, u.username, u.display_name, c.label
             FROM clips c JOIN users u ON u.id = c.user_id
-            WHERE c.kind = 'solo'
             ORDER BY c.created_at DESC
             """
         ).fetchall()
     out = []
     for row in rows:
         clip = _public_clip(row[:16])
-        manual, reviewed_at, username, display_name = row[16:]
+        manual, reviewed_at, username, display_name, label = row[16:]
         clip.update(
             audioUrl=f"/api/admin/clips/{clip['id']}/audio",
+            label=label,
             manualScore=manual,
             reviewedAt=reviewed_at.isoformat() if reviewed_at else None,
             username=username,
@@ -401,9 +405,12 @@ def admin_audio(clip_id: str) -> tuple[bytes, str]:
 
 
 def admin_review(clip_id: str, body: dict) -> dict:
-    """{"manualScore": 0..1} sets the score, {"manualScore": null} clears it."""
+    """{"label": one of LABELS or null, "manualScore": 0..1 or null} replaces both; both null clears the review."""
     if not _UUID.fullmatch(clip_id):
         raise ClipError(404, "Clip not found.")
+    label = body.get("label")
+    if label is not None and label not in LABELS:
+        raise ClipError(400, f"label must be one of {', '.join(LABELS)}, or null.")
     score = body.get("manualScore")
     if score is not None:
         if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1:
@@ -412,19 +419,20 @@ def admin_review(clip_id: str, body: dict) -> dict:
     with accounts.connect() as conn:
         row = conn.execute(
             """
-            UPDATE clips SET manual_score = %s, reviewed_at = CASE WHEN %s::real IS NULL THEN NULL ELSE now() END
-            WHERE id = %s RETURNING manual_score, reviewed_at
+            UPDATE clips SET label = %(label)s, manual_score = %(score)s,
+                reviewed_at = CASE WHEN %(label)s::text IS NULL AND %(score)s::real IS NULL THEN NULL ELSE now() END
+            WHERE id = %(id)s RETURNING label, manual_score, reviewed_at
             """,
-            (score, score, clip_id),
+            {"label": label, "score": score, "id": clip_id},
         ).fetchone()
         conn.commit()
     if row is None:
         raise ClipError(404, "Clip not found.")
-    return {"manualScore": row[0], "reviewedAt": row[1].isoformat() if row[1] else None}
+    return {"label": row[0], "manualScore": row[1], "reviewedAt": row[2].isoformat() if row[2] else None}
 
 
 def handle_admin(handler: BaseHTTPRequestHandler, method: str) -> None:
-    """GET /api/admin/clips, GET /api/admin/clips/<id>/audio, PATCH /api/admin/clips/<id> {"manualScore"}."""
+    """GET /api/admin/clips, GET /api/admin/clips/<id>/audio, PATCH /api/admin/clips/<id> {"label", "manualScore"}."""
     path = urlparse(handler.path).path
     try:
         _require_admin(handler)

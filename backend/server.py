@@ -29,9 +29,9 @@ Clips (clips.py, signed in):
     GET    /api/clips, /api/clips/<id>, /api/clips/<id>/audio
 
 Clip review (clips.py, accounts in ADMIN_EMAILS only):
-    GET    /api/admin/clips                every solo clip, newest first
+    GET    /api/admin/clips                every clip (solo and duel), newest first
     GET    /api/admin/clips/<id>/audio
-    PATCH  /api/admin/clips/<id>           {"manualScore": 0..1 or null}
+    PATCH  /api/admin/clips/<id>           {"label": bark|not_bark|unusable|null, "manualScore": 0..1|null}
 
 GET /api/leaderboard?limit=50   accounts by Elo (leaderboard.py, public)
 

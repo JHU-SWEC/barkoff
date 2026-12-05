@@ -69,11 +69,19 @@ export async function listClips(kind: 'solo' | 'duel' = 'solo', limit = 10): Pro
   return (payload?.clips as Clip[] | undefined) ?? []
 }
 
-// Admin review (accounts in the server's ADMIN_EMAILS): every player's solo clips with a manual score.
+// Admin review (accounts in the server's ADMIN_EMAILS): every player's clips, labelled by hand.
+
+export const LABELS = [
+  { value: 'bark', name: 'Bark', hint: 'sounds like a dog barking' },
+  { value: 'not_bark', name: 'Not a bark', hint: 'a human sound that isn’t a bark: talking, shouting, howling' },
+  { value: 'unusable', name: 'Unusable', hint: 'silence, noise, a broken recording' },
+] as const
+export type Label = (typeof LABELS)[number]['value']
 
 export interface ReviewClip extends Clip {
   username: string
   displayName: string
+  label: Label | null
   /** 0 to 1, what the take should have scored; null until reviewed. */
   manualScore: number | null
   reviewedAt: string | null
@@ -98,7 +106,9 @@ async function adminCall<T>(method: string, path: string, body?: unknown): Promi
 export const listReviewClips = () =>
   adminCall<{ clips: ReviewClip[] }>('GET', '/api/admin/clips').then((p) => p.clips)
 
-export const saveReview = (id: string, manualScore: number | null) =>
-  adminCall<{ manualScore: number | null; reviewedAt: string | null }>('PATCH', `/api/admin/clips/${id}`, {
-    manualScore,
-  })
+export const saveReview = (id: string, label: Label | null, manualScore: number | null) =>
+  adminCall<{ label: Label | null; manualScore: number | null; reviewedAt: string | null }>(
+    'PATCH',
+    `/api/admin/clips/${id}`,
+    { label, manualScore },
+  )

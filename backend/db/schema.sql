@@ -52,6 +52,8 @@ CREATE TABLE clips (
     expires_at timestamptz NOT NULL,
     -- Set by an admin on the Review page (clips.py admin routes): what the take should have scored.
     manual_score real CHECK (manual_score BETWEEN 0 AND 1),
+    -- What the reviewer says the clip is (clips.LABELS); training data for the likeness model.
+    label text CHECK (label IN ('bark', 'not_bark', 'unusable')),
     reviewed_at timestamptz,
     CONSTRAINT clips_kind CHECK (kind IN ('solo', 'duel')),
     CONSTRAINT clips_byte_size CHECK (byte_size > 0)
