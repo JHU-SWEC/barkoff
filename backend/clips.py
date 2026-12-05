@@ -205,7 +205,8 @@ def create_clip(handler: BaseHTTPRequestHandler) -> dict:
                     expires,
                 ),
             ).fetchone()
-            if kind == "solo":
+            # A take that failed the camera check is kept (training data) but never counts as a best.
+            if kind == "solo" and not meta.get("foul"):
                 conn.execute(
                     """
                     INSERT INTO solo_bests (user_id, score, loudness, likeness, clip_id, taken_at)
