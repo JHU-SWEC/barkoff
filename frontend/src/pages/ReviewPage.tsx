@@ -3,12 +3,13 @@ import { Navigate } from 'react-router'
 import { useAccount } from '../account'
 import { LABELS, listReviewClips, saveReview, type Label, type ReviewClip } from '../clips'
 import { PageHeader } from '../components/PageHeader'
+import { TrainingCard } from '../components/TrainingCard'
 import './ReviewPage.css'
 
 type Kind = 'all' | 'solo' | 'duel'
 
 // Admins only (server ADMIN_EMAILS): step through every player's stored clips, listen, and label
-// each one for training (backend/export_clips.py), optionally with the score it should have got.
+// each one for training (backend/training.py, export_clips.py), optionally with how dog-like it sounds.
 // The server checks admin on every call.
 export default function ReviewPage() {
   const { account, ready } = useAccount()
@@ -17,7 +18,7 @@ export default function ReviewPage() {
   const [unlabelledOnly, setUnlabelledOnly] = useState(true)
   const [kind, setKind] = useState<Kind>('all')
   const [index, setIndex] = useState(0)
-  // The slider's value for one clip; another clip starts at its saved score, or at the automatic one.
+  // The slider's value for one clip; another clip starts at its saved value, or at the automatic likeness.
   const [edit, setEdit] = useState<{ id: string; value: number } | null>(null)
   const [now] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
@@ -33,7 +34,7 @@ export default function ReviewPage() {
   const queue = (clips ?? []).filter((c) => (kind === 'all' || c.kind === kind) && (!unlabelledOnly || c.label == null))
   const at = Math.min(index, Math.max(queue.length - 1, 0))
   const clip = queue[at] as ReviewClip | undefined
-  const draft = clip && edit?.id === clip.id ? edit.value : (clip?.manualScore ?? Math.round((clip?.score ?? 0) * 20) / 20)
+  const draft = clip && edit?.id === clip.id ? edit.value : (clip?.manualScore ?? Math.round((clip?.likeness ?? 0) * 20) / 20)
   const scored = clip != null && (edit?.id === clip.id || clip.manualScore != null)
 
   async function save(label: Label | null) {
@@ -41,7 +42,7 @@ export default function ReviewPage() {
     setBusy(true)
     setError(null)
     try {
-      // The score is only saved once you've moved the slider (or saved one before).
+      // The slider is only saved once you've moved it (or saved one before).
       const saved = await saveReview(clip.id, label, label && scored ? draft : null)
       setClips((all) => all!.map((c) => (c.id === clip.id ? { ...c, ...saved } : c)))
       // With "unlabelled only" the labelled clip drops out, so the same index is already the next one.
@@ -84,8 +85,8 @@ export default function ReviewPage() {
     <>
       <PageHeader kicker="Admin" title="Review">
         <p className="subline">
-          Every player’s recordings, solo and duel, newest first. Label each one to build a training set; export it
-          with <code>python backend/export_clips.py out/</code>.
+          Every player’s recordings, solo and duel, newest first. Label each one, then train the likeness model below
+          (or export the set with <code>python backend/export_clips.py out/</code>).
         </p>
       </PageHeader>
 
@@ -178,7 +179,7 @@ export default function ReviewPage() {
               </div>
               <label className="review-slider">
                 <span>
-                  Score it should get (optional) <span className="num">{scored ? draft.toFixed(2) : '—'}</span>
+                  How dog-like it sounds (optional, overrides the label for training) <span className="num">{scored ? draft.toFixed(2) : '—'}</span>
                 </span>
                 <input
                   type="range"
@@ -215,6 +216,7 @@ export default function ReviewPage() {
           )}
         </section>
       )}
+      <TrainingCard />
     </>
   )
 }

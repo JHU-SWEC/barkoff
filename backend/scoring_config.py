@@ -18,6 +18,14 @@ LIKENESS_GATE = 0.3
 PROBABILITY_WEIGHT = 0.5
 SIMILARITY_WEIGHT = 0.5
 
+# ---------- (c) trained part (training.py, Review page) ----------
+# Once an admin activates a trained model, likeness = (1 - TRAINED_WEIGHT) * the (a)+(b) mix
+# + TRAINED_WEIGHT * the trained model. Until then the trained part is off.
+TRAINED_WEIGHT = 0.5
+# Training weighs each labelled player recording this many times more than a benchmark clip
+# (real dogs and household sounds), because players' human barks are what gets scored.
+HUMAN_CLIP_WEIGHT = 5.0
+
 # ---------- framing ----------
 # YAMNet looks at 0.975 s windows. We slide that window along the clip every
 # HOP_SECONDS, then average over SMOOTH_SECONDS and keep the best stretch.

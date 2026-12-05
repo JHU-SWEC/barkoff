@@ -32,6 +32,8 @@ Clip review (clips.py, accounts in ADMIN_EMAILS only):
     GET    /api/admin/clips                every clip (solo and duel), newest first
     GET    /api/admin/clips/<id>/audio
     PATCH  /api/admin/clips/<id>           {"label": bark|not_bark|unusable|null, "manualScore": 0..1|null}
+    GET    /api/admin/training, POST /api/admin/training, POST /api/admin/training/<id>/activate,
+    POST   /api/admin/training/off         train and switch the likeness model (training.py)
 
 GET /api/leaderboard?limit=50   accounts by Elo (leaderboard.py, public)
 
@@ -94,6 +96,7 @@ import leaderboard
 import likeness
 import matches
 import score as scorer
+import training
 from duels import Arena, DuelError, bark_from_score
 from loudness import Calibration
 from profanity import is_profane
@@ -246,6 +249,8 @@ class Handler(BaseHTTPRequestHandler):
             clips.handle(self, method)
         elif path.startswith("/api/admin/clips"):
             clips.handle_admin(self, method)
+        elif path.startswith("/api/admin/training"):
+            training.handle(self, method)
         else:
             return False
         return True
@@ -418,6 +423,11 @@ def main() -> None:
     likeness.dog_class_indices()
     likeness.frame_length()
     likeness.reference_embeddings()
+    if ACCOUNTS:
+        try:
+            training.load_active()
+        except Exception as err:  # no migration yet, or the DB is down: score with the pretrained likeness
+            print(f"No trained likeness model loaded: {err}", file=sys.stderr)
     print(f"Scoring and duel server on http://{HOST}:{PORT}")
     HTTPServer((HOST, PORT), Handler).serve_forever()
 

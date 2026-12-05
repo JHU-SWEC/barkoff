@@ -139,6 +139,23 @@ CREATE TABLE friendships (
 
 CREATE INDEX friendships_addressee ON friendships (addressee_id);
 
+-- Likeness training (training.py). Each clip's YAMNet features, computed once per scoring-settings version.
+CREATE TABLE clip_features (
+    clip_id uuid PRIMARY KEY REFERENCES clips (id) ON DELETE CASCADE,
+    version text NOT NULL,
+    features bytea NOT NULL
+);
+
+-- Trained likeness models. At most one is active (training.activate keeps it that way).
+CREATE TABLE likeness_models (
+    id serial PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    feature_version text NOT NULL,
+    weights bytea NOT NULL,
+    metrics jsonb NOT NULL,
+    active boolean NOT NULL DEFAULT false
+);
+
 -- No policies on purpose: the server connects as the owner (bypasses RLS); on Supabase this hides
 -- every table from the anon/authenticated Data API roles. See 005_rls.sql.
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
@@ -150,3 +167,5 @@ ALTER TABLE calibrations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE matches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rounds ENABLE ROW LEVEL SECURITY;
 ALTER TABLE friendships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clip_features ENABLE ROW LEVEL SECURITY;
+ALTER TABLE likeness_models ENABLE ROW LEVEL SECURITY;
