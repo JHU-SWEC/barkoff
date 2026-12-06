@@ -1,5 +1,5 @@
 // Placeholder content for the stub pages. Delete each export as the API replaces it.
-// Scores use the scorer's 0-1 scale and rule (score = loudness when dog-like), so the layouts are tested with realistic numbers.
+// Scores use the scorer's 0-1 scale and rule only roughly (the real score also mixes in likeness), so the layouts are tested with realistic numbers.
 
 export interface SamplePlayer {
   name: string

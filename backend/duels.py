@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 import elo
 from loudness import FULL_LU, ZERO_LU
 from matchmaking import Matchmaker
+import scoring_config as cfg
 
 # Stage-select roulette (about 3.4 s on the page), then the VS screen.
 INTRO_S = 7.5
@@ -477,10 +478,10 @@ class Arena:
 
     def _bot_bark(self, bot_id: str) -> Bark:
         spec = BOTS[bot_id.split("-")[1]]
-        # Bots always sound like a dog, so their score is their loudness.
+        # Bots always sound like a dog (likeness above the gate), so they score like a player would.
         loudness = min(1.0, max(0.02, self._rng.gauss(spec["mean"], spec["spread"])))
         likeness = self._rng.uniform(0.35, 0.95)
-        score = loudness
+        score = cfg.final_score(loudness, likeness)
         # The loudness mapping run backwards (loudness.py: 0 at ZERO_LU, 1 at FULL_LU, typical voice -30 LUFS).
         over = round(ZERO_LU + (FULL_LU - ZERO_LU) * loudness, 1)
         heard = "Bark" if likeness > 0.6 else "Dog" if likeness > 0.35 else "Animal"

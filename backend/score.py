@@ -35,8 +35,8 @@ def score(audio, sr, calibration=None) -> dict:
         "over_speech_lu": lufs - cal.speech_lufs,
         "loudness": loud,
         "likeness": like,
-        # Loudest wins, as long as it sounds like a dog (scoring_config.LIKENESS_GATE).
-        "score": loud if like >= cfg.LIKENESS_GATE else 0.0,
+        # Mostly loudness, some likeness, once it sounds like a dog (scoring_config.final_score).
+        "score": cfg.final_score(loud, like),
         "calibrated": calibration is not None,
     }
 
@@ -66,7 +66,8 @@ def main() -> None:
         f"  ->  {result['loudness']:.2f}"
     )
     print(f"Likeness  {result['likeness']:.2f}  (YAMNet bark probability)")
-    verdict = "loudness" if result["likeness"] >= cfg.LIKENESS_GATE else "not dog-like enough"
+    verdict = (f"{cfg.LOUDNESS_WEIGHT} x loudness + {cfg.LIKENESS_WEIGHT} x likeness"
+               if result["likeness"] >= cfg.LIKENESS_GATE else "not dog-like enough")
     print(f"Score     {result['score']:.2f}  ({verdict}; likeness must reach {cfg.LIKENESS_GATE})")
 
 

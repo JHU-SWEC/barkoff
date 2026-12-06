@@ -14,7 +14,7 @@ import {
   type SampleBark,
   type SamplePlayer,
 } from '../sampleData'
-import { LIKENESS_GATE } from '../score'
+import { LIKENESS_GATE, SCORE_FORMULA } from '../score'
 import { loadSoloRecord } from '../soloResults'
 import './ResultsPage.css'
 
@@ -77,7 +77,7 @@ function SoloResults() {
           <p className="fighter-score num">{last.score.toFixed(2)}</p>
           <p className="quiet">
             {last.likeness >= LIKENESS_GATE
-              ? 'Your loudness: it sounded like a dog'
+              ? `It sounded like a dog, so it scores ${SCORE_FORMULA}`
               : `Scored 0: likeness under ${LIKENESS_GATE}, so it didn’t sound enough like a dog`}
           </p>
           <Meter label="Loudness" value={last.loudness} />
@@ -255,7 +255,7 @@ function Bar({ label, value, detail, tone }: { label: string; value: number; det
   )
 }
 
-/** How a bark's score came about: its loudness, if it sounded enough like a dog. */
+/** How a bark's score came about: loudness and likeness mixed, if it sounded enough like a dog. */
 function Formula({ bark }: { bark: Bark }) {
   if (bark.foul) {
     return (
@@ -267,7 +267,7 @@ function Formula({ bark }: { bark: Bark }) {
   return (
     <p className="formula num">
       {bark.likeness >= LIKENESS_GATE
-        ? `Dog-like (${bark.likeness.toFixed(2)} ≥ ${LIKENESS_GATE}), so it scores its loudness: `
+        ? `Dog-like (${bark.likeness.toFixed(2)} ≥ ${LIKENESS_GATE}), so it scores ${SCORE_FORMULA}: `
         : `Not dog-like enough (${bark.likeness.toFixed(2)} < ${LIKENESS_GATE}): `}
       <strong>{bark.score.toFixed(2)}</strong>
     </p>
@@ -415,7 +415,7 @@ function DuelResults() {
           <div className="row">
             <dt>Score</dt>
             <dd className="num">
-              Your loudness, once likeness reaches {LIKENESS_GATE}. Under that, or a camera foul, scores 0.
+              {SCORE_FORMULA}, once likeness reaches {LIKENESS_GATE}. Under that, or a camera foul, scores 0.
             </dd>
           </div>
         </dl>
