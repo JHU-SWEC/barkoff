@@ -234,7 +234,8 @@ def test_hard_bot_outscores_easy_bot_on_average():
     arena = Arena(rng=random.Random(5))
     easy = [arena._bot_bark("bot-easy-x").score for _ in range(200)]
     hard = [arena._bot_bark("bot-hard-x").score for _ in range(200)]
-    assert sum(hard) / 200 > sum(easy) / 200 + 0.3
+    # Loudness means differ by 0.4 and loudness is 0.7 of the score, so about 0.28 apart.
+    assert sum(hard) / 200 > sum(easy) / 200 + 0.25
     assert all(0 < s <= 1 for s in easy + hard)
 
 

@@ -1,5 +1,5 @@
 import { takeFileName } from '../format'
-import { LIKENESS_GATE } from '../score'
+import { LIKENESS_GATE, SCORE_FORMULA } from '../score'
 import type { Take } from '../useBarkRecorder'
 
 export function ScoringPanel({ take }: { take: Take | null }) {
@@ -21,7 +21,7 @@ export function ScoringPanel({ take }: { take: Take | null }) {
         </div>
         <div className="row">
           <dt>Score</dt>
-          <dd className="num">Loudness, if likeness is at least {LIKENESS_GATE}; otherwise 0</dd>
+          <dd className="num">{SCORE_FORMULA}, if likeness is at least {LIKENESS_GATE}; otherwise 0</dd>
         </div>
       </dl>
     </section>

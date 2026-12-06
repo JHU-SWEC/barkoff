@@ -13,7 +13,7 @@ POST /api/score?sr=48000[&noise_lufs=-58.2&speech_lufs=-27.5]
     Returns JSON: score.py's numbers plus the top YAMNet classes:
         {"score", "loudness", "likeness", "loudness_lufs", "over_speech_lu",
          "duration_s", "calibrated", "top": [{"name", "score"}, ...]}
-    score is the loudness when likeness reaches scoring_config.LIKENESS_GATE, else 0.
+    score is 0.7 x loudness + 0.3 x likeness when likeness reaches scoring_config.LIKENESS_GATE, else 0.
 
 Accounts (accounts.py; need Postgres and DATABASE_URL, session in an HttpOnly cookie):
     POST   /api/register  {"email", "password", "displayName"}
